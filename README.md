@@ -1,5 +1,6 @@
 # Vault Backup Integration for Home Assistant
 
+<!-- ha-marketplace:exclude-start -->
 <!-- BADGES:START -->
 
 [![Marketplace and HACS](https://img.shields.io/badge/Marketplace%20%7C%20HACS-Default-orange.svg)](https://www.hacs.xyz/docs/marketplace/)
@@ -13,6 +14,7 @@
 Use GitHub Codespaces to develop the integration in your browser.
 
 [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/tinkerologie/ha-vault?quickstart=1)
+<!-- ha-marketplace:exclude-end -->
 
 ## Features
 
@@ -42,6 +44,7 @@ The integration uses WebSocket events for progress updates.
 - The Vault host name or IP address and the API port (default `24085`).
 - A Vault API key if Vault uses API key authentication.
 - Home Assistant 2026.6.0 or later.
+<!-- ha-marketplace:exclude-start -->
 - HACS 2.0.5 or later if you install with HACS.
 
 ### Step 1: Install the Integration
@@ -74,9 +77,11 @@ sha256sum -c SHA256SUMS
 On macOS, use `shasum -a 256 -c SHA256SUMS`.
 
 </details>
+<!-- ha-marketplace:exclude-end -->
 
 ### Step 2: Add and Configure the Integration
 
+<!-- ha-marketplace:exclude-start -->
 Before you add the integration, complete Step 1.
 
 #### Option 1: One-Click Setup (Quick)
@@ -84,6 +89,7 @@ Before you add the integration, complete Step 1.
 Click the My Home Assistant button to open the configuration dialog.
 
 [![Open your Home Assistant instance and start setting up a new integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=vault)
+<!-- ha-marketplace:exclude-end -->
 
 1. Enter the Vault host name or IP address in **Host**.
 2. Enter the API port in **Port**. The default is `24085`.
@@ -401,6 +407,7 @@ If Home Assistant does not receive live updates:
 1. Make sure that firewalls and proxies let WebSocket connections go to the Vault API host and port.
 2. Read the Home Assistant logs for WebSocket errors.
 
+<!-- ha-marketplace:exclude-start -->
 ## Contributing
 
 See [Contributing](CONTRIBUTING.md) for the issue and pull request procedures.
@@ -429,3 +436,4 @@ Install these tools for local development:
 ## License
 
 See [LICENSE](LICENSE) for the Apache License 2.0. See [NOTICE](NOTICE) for the MIT license for previous releases.
+<!-- ha-marketplace:exclude-end -->
