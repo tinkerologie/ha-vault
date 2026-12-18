@@ -6,15 +6,29 @@ The changelog uses date sections in `YYYY.MM.DD` format.
 
 ## [Unreleased]
 
+## [2026.12.0] - 2026-12-18
+
 ### Added
 
+- Home Assistant Marketplace connectivity metadata (`"connectivity": ["network"]`) in `manifest.json` and `schemas/json/manifest_schema.json`. [#141](https://github.com/tinkerologie/ha-vault/issues/141)
 - Canonical Vault glossary and source-linked architecture decisions, replacing stale template architecture guidance.
-
 - Configure engineering agent skills with GitHub issue tracking, canonical triage labels, and glossary/ADR guidance in `docs/agents/`.
 
 ### Changed
 
+- **Home Assistant 2026.12.x modernization**: Raised minimum Home Assistant version in `hacs.json` to `2026.12.0`, updated `pyproject.toml` to Python `>=3.14.2`, migrated all schemas from `voluptuous` to `probatio` (with `probatio.Secret` on API keys and restore passphrases), and pinned the test harness (`script/.lib/ha-test-harness.sh`) and Hassfest validator (`script/hassfest`) to Home Assistant Core `2026.12.2`. [#141](https://github.com/tinkerologie/ha-vault/issues/141)
+- **Coordinator logging & concurrency optimization**: `VaultDataUpdateCoordinator` now raises `UpdateFailedUnreachable` on connection errors (logging unreachable servers once at `INFO` level per Quality Scale `log-when-unavailable`), receives `config_entry` explicitly, and fetches independent Vault API endpoints, per-job history/restore points, next runs, and discovery data concurrently via `asyncio.gather`. [#141](https://github.com/tinkerologie/ha-vault/issues/141)
+- **Modern config entry and entity lifecycle hooks**: `async_setup_entry` and `async_unload_entry` now return `None` using `async_unload_platforms_or_raise`; `VaultJobProgressSensor` and `VaultJobEventEntity` implement `async_entity_id_changed` to opt in to in-place `entity_id` renames; `frontend.py` imports `StaticPathConfig` from `homeassistant.components.http`; redundant centrally translated abort keys and unused config flow step stubs were removed from `translations/en.json`. [#141](https://github.com/tinkerologie/ha-vault/issues/141)
 - Correct the setup, configuration, and automation guides. Add ASD-STE100 Issue 9 guidance for contributors.
+
+### Fixed
+
+- **Security & resource hardening**:
+  - `VaultApiClient` and `VaultWebSocketClient` now manage `aiohttp` HTTP responses and WebSocket connections via `async with` context managers to prevent connection leaks, validate host/port inputs (supporting bracketed IPv6), and bound error/debug log payloads.
+  - Zeroconf discovery now always requires explicit user confirmation (`zeroconf_confirm` with `flow_title` placeholders) instead of auto-creating a config entry without approval.
+  - Config flow API key fields now use password selectors (`TextSelectorType.PASSWORD`), and Reconfigure no longer pre-fills the stored API key in form defaults while preserving the existing key when left blank.
+  - Expanded diagnostics `TO_REDACT` keys to cover additional credential and notification token keys in dynamic settings.
+  - Replaced production `assert` in `vault.run_backup` with an explicit `ServiceValidationError`, ensured WebSocket cleanup if platform setup fails, validated `http:`/`https:` schemes on dashboard card external links, and passed `config_entry_id` on fallback `vault.run_backup` card calls. [#141](https://github.com/tinkerologie/ha-vault/issues/141)
 
 ## [2026.11.0] - 2026-11-05
 

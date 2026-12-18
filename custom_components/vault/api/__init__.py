@@ -7,7 +7,7 @@ Provides:
 - Exception hierarchy for structured error handling.
 """
 
-from .client import VaultApiClient
+from .client import VaultApiClient, format_host_for_url, validate_host, validate_port
 from .exceptions import VaultApiError, VaultAuthenticationError, VaultConnectionError
 from .websocket import VaultWebSocketClient
 
@@ -17,4 +17,7 @@ __all__ = [
     "VaultAuthenticationError",
     "VaultConnectionError",
     "VaultWebSocketClient",
+    "format_host_for_url",
+    "validate_host",
+    "validate_port",
 ]

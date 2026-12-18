@@ -598,7 +598,26 @@ test.describe("action fallbacks", () => {
     await row.getByRole("button", { name: "Run backup", exact: true }).click();
     await expect(row.getByRole("button", { name: "Started" })).toBeVisible();
     const services = await page.evaluate(() => (window as unknown as Win).calls.filter((c) => c.type === "service"));
-    expect(services).toEqual([{ type: "service", domain: "vault", service: "run_backup", data: { job_id: 1 } }]);
+    expect(services).toEqual([
+      { type: "service", domain: "vault", service: "run_backup", data: { job_id: 1, config_entry_id: "entry1" } },
+    ]);
+  });
+
+  test("non-HTTP configuration_url values are not rendered as external links", async ({ page }) => {
+    await render(page, "healthy", { tags: ["vault-jobs-card", "vault-dashboard-card"] });
+    await page.evaluate(async () => {
+      for (const id of ["vault-jobs-card", "vault-dashboard-card"]) {
+        const el = document.getElementById(id) as HTMLElement & {
+          _entries: { configuration_url: string | null }[];
+          updateComplete: Promise<unknown>;
+        };
+        el._entries[0]!.configuration_url = "javascript:alert(1)";
+        el._entries = [...el._entries];
+        await el.updateComplete;
+      }
+    });
+    await expect(card(page, "vault-jobs-card").locator("a")).toHaveCount(0);
+    await expect(card(page, "vault-dashboard-card").locator("a")).toHaveCount(0);
   });
 
   test("when the card helpers fail to load, Run backup asks inline", async ({ page }) => {

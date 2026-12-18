@@ -109,7 +109,8 @@ export class VaultJobsCard extends BaseVaultCard {
       if (button) {
         await this.hass.callService("button", "press", { entity_id: button });
       } else {
-        await this.hass.callService("vault", "run_backup", { job_id: job.id });
+        const entryId = this.model?.entry.entry_id;
+        await this.hass.callService("vault", "run_backup", entryId ? { job_id: job.id, config_entry_id: entryId } : { job_id: job.id });
       }
       this.setRun(job, "started");
       window.setTimeout(() => {
@@ -196,7 +197,7 @@ export class VaultJobsCard extends BaseVaultCard {
   }
 
   protected renderCard(model: VaultModel): TemplateResult {
-    const url = model.entry.configuration_url;
+    const url = this.safeHttpUrl(model.entry.configuration_url);
     return html`<ha-card>
       ${this.renderHeader(
         url

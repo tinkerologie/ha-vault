@@ -17,9 +17,9 @@ cd "$SCRIPT_DIR/.."
 # shellcheck source=script/.lib/output.sh
 source "$SCRIPT_DIR/.lib/output.sh"
 
-# Home Assistant Core 2026.11.0, the release the tests run on (script/.lib/ha-test-harness.sh).
-# https://github.com/home-assistant/core/commit/74cf5a49c63ed8d4d87717844bf14f79c28c9cea
-HASSFEST_CORE_REF="74cf5a49c63ed8d4d87717844bf14f79c28c9cea"
+# Home Assistant Core 2026.12.2, the release the tests run on (script/.lib/ha-test-harness.sh).
+# https://github.com/home-assistant/core/commit/9bb855bb1b7c3ac0427c71e3f6a77af9b6a27dcd
+HASSFEST_CORE_REF="9bb855bb1b7c3ac0427c71e3f6a77af9b6a27dcd"
 HASSFEST_PYTHON_VERSION="3.14.2"
 HA_CORE_DIR=".local/ha-core"
 HA_CORE_REPO="https://github.com/home-assistant/core.git"

@@ -46,3 +46,28 @@ async def test_diagnostics_coordinator_data(
     assert "jobs_count" in coord_data
     assert "jobs" in coord_data
     assert coord_data["jobs_count"] == 3
+
+
+async def test_diagnostics_redacts_extra_settings_secrets(
+    hass: HomeAssistant,
+    mock_setup_entry: MockConfigEntry,
+) -> None:
+    """Test diagnostics redacts sensitive keys inside dynamic settings."""
+    from custom_components.vault.api.models import Settings  # noqa: PLC0415
+
+    mock_setup_entry.runtime_data.coordinator.data.settings = Settings.model_validate(
+        {
+            "smtp_password": "mail-secret",
+            "access_key": "AKIAEXAMPLE",
+            "secret_key": "s3-secret",
+            "ntfy_token": "ntfy-tok",
+            "safe_flag": True,
+        }
+    )
+    result = await async_get_config_entry_diagnostics(hass, mock_setup_entry)
+    settings = result["coordinator_data"]["settings"]
+    assert settings["smtp_password"] == "**REDACTED**"
+    assert settings["access_key"] == "**REDACTED**"
+    assert settings["secret_key"] == "**REDACTED**"
+    assert settings["ntfy_token"] == "**REDACTED**"
+    assert settings["safe_flag"] is True
