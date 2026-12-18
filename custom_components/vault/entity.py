@@ -7,8 +7,10 @@ from typing import TYPE_CHECKING
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.entity import EntityDescription
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from .api import format_host_for_url
 from .const import CONF_HOST, CONF_PORT, CONF_TLS, DEFAULT_PORT, DOMAIN
 from .coordinator import VaultDataUpdateCoordinator
 
@@ -55,7 +57,7 @@ class VaultEntity(CoordinatorEntity[VaultDataUpdateCoordinator]):
     def __init__(
         self,
         coordinator: VaultDataUpdateCoordinator,
-        entity_description: object,
+        entity_description: EntityDescription,
     ) -> None:
         """Initialize the base entity.
 
@@ -64,8 +66,8 @@ class VaultEntity(CoordinatorEntity[VaultDataUpdateCoordinator]):
             entity_description: Platform-specific EntityDescription.
         """
         super().__init__(coordinator)
-        self.entity_description = entity_description  # type: ignore[assignment]
-        self._attr_unique_id = f"{coordinator.config_entry.entry_id}_{entity_description.key}"  # type: ignore[attr-defined]
+        self.entity_description = entity_description
+        self._attr_unique_id = f"{coordinator.config_entry.entry_id}_{entity_description.key}"
 
         entry_data = coordinator.config_entry.data
         host = entry_data.get(CONF_HOST, "")
@@ -82,7 +84,7 @@ class VaultEntity(CoordinatorEntity[VaultDataUpdateCoordinator]):
             sw_version=version or None,
             # Vault is an Unraid plugin — its UI lives in the Unraid web UI,
             # not on the API port, so link to the Unraid host itself.
-            configuration_url=f"{scheme}://{host}",
+            configuration_url=f"{scheme}://{format_host_for_url(host)}" if host else None,
         )
 
 
@@ -96,7 +98,7 @@ class VaultJobEntity(VaultEntity):
     def __init__(
         self,
         coordinator: VaultDataUpdateCoordinator,
-        entity_description: object,
+        entity_description: EntityDescription,
         job: BackupJob,
         name_label: str,
     ) -> None:

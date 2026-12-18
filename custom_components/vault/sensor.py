@@ -8,7 +8,7 @@ import json
 from typing import Any
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorEntityDescription, SensorStateClass
-from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfInformation
+from homeassistant.const import PERCENTAGE, EntityCategory, Platform, UnitOfInformation
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
@@ -16,7 +16,7 @@ from .api.models import BackupJob, JobRun, StorageDestination, StorageType, Vaul
 from .const import LOGGER
 from .coordinator import VaultConfigEntry, VaultDataUpdateCoordinator
 from .entity import VaultEntity, VaultJobEntity, async_prune_orphan_entities, async_remove_stale_entities
-from .runs import RUN_TYPE_RESTORE, active_run, latest_backup_run, latest_finished_backup_run, run_type
+from .runs import RUN_TYPE_RESTORE, active_run, latest_backup_run, latest_finished_backup_run, run_type, status_text
 
 PARALLEL_UPDATES = 0
 
@@ -267,11 +267,6 @@ def _latest_run(data: VaultApiData, job_id: int) -> JobRun | None:
     return latest_finished_backup_run(data, job_id)
 
 
-def _status_text(value: object) -> str:
-    """Return normalized lowercase status text for enum/string values."""
-    return str(getattr(value, "value", value)).lower()
-
-
 @dataclass(frozen=True, kw_only=True)
 class VaultJobSensorEntityDescription(SensorEntityDescription):
     """Describes a per-job Vault sensor entity."""
@@ -305,7 +300,7 @@ def _job_status(data: VaultApiData, job_id: int) -> str | None:
     run = latest_backup_run(data, job_id)
     if run is None:
         return "idle"
-    status = _status_text(run.status)
+    status = status_text(run.status)
     status = _JOB_STATUS_ALIASES.get(status, status)
     if status not in JOB_STATUS_OPTIONS:
         LOGGER.debug("Unrecognised status %r for job %s", status, job_id)
@@ -382,7 +377,7 @@ def _job_last_failure_reason(data: VaultApiData, job_id: int) -> str:
     if not run:
         return "No failures"
 
-    status = _status_text(run.status)
+    status = status_text(run.status)
     if status in {"completed", "running"}:
         return "No failures"
 
@@ -403,7 +398,7 @@ def _job_last_failure_reason(data: VaultApiData, job_id: int) -> str:
             for item in parsed:
                 if not isinstance(item, dict):
                     continue
-                item_status = _status_text(item.get("status", ""))
+                item_status = status_text(item.get("status", ""))
                 if item_status and item_status not in {"ok", "completed", "success"}:
                     name = item.get("name") or item.get("item_name") or "item"
                     failed_items.append(str(name))
@@ -622,7 +617,7 @@ async def async_setup_entry(
         for storage in coordinator.data.storage
         for tmpl in STORAGE_SENSOR_DESCRIPTIONS
     )
-    async_prune_orphan_entities(hass, entry.entry_id, "sensor", valid_uids)
+    async_prune_orphan_entities(hass, entry.entry_id, Platform.SENSOR, valid_uids)
 
     @callback
     def _check_jobs() -> None:
@@ -633,7 +628,7 @@ async def async_setup_entry(
         if removed:
             known_jobs.difference_update(removed)
             stale_uids = {f"{entry.entry_id}_job_{job_id}_{key}" for job_id in removed for key in job_keys}
-            async_remove_stale_entities(hass, "sensor", stale_uids)
+            async_remove_stale_entities(hass, Platform.SENSOR, stale_uids)
 
         new_jobs = current - known_jobs
         if new_jobs:
@@ -663,7 +658,7 @@ async def async_setup_entry(
                 for storage_id in removed
                 for tmpl in STORAGE_SENSOR_DESCRIPTIONS
             }
-            async_remove_stale_entities(hass, "sensor", stale_uids)
+            async_remove_stale_entities(hass, Platform.SENSOR, stale_uids)
 
         new_storage = current - known_storage
         if new_storage:
@@ -706,7 +701,11 @@ class VaultSensor(SensorEntity, VaultEntity):
     @property
     def available(self) -> bool:
         """Return False when the daemon doesn't provide this sensor's data."""
-        return super().available and self.entity_description.available_fn(self.coordinator.data)
+        return (
+            super().available
+            and self.coordinator.data is not None
+            and self.entity_description.available_fn(self.coordinator.data)
+        )
 
     @property
     def native_value(self) -> Any:
@@ -780,6 +779,11 @@ class VaultJobProgressSensor(SensorEntity, VaultJobEntity):
         self.async_on_remove(websocket.register_listener(self._handle_ws_event))
 
     @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Opt in to in-place entity_id changes (subscription is keyed by job_id)."""
+        super().async_entity_id_changed(old_entity_id)
+
+    @callback
     def _handle_ws_event(self, event: WebSocketEvent) -> None:
         """Write state immediately when a progress-related event arrives for this job."""
         if event.type not in (
@@ -839,6 +843,8 @@ class VaultStorageSensor(SensorEntity, VaultEntity):
 
     def _current_storage(self) -> StorageDestination | None:
         """Return the storage destination for this sensor, if it still exists."""
+        if self.coordinator.data is None:
+            return None
         return next((s for s in self.coordinator.data.storage if s.id == self._storage_id), None)
 
     @property

@@ -14,7 +14,7 @@ from custom_components.vault.const import ACTIVE_UPDATE_INTERVAL_SECONDS, DEFAUL
 from custom_components.vault.coordinator import VaultDataUpdateCoordinator
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
-from homeassistant.helpers.update_coordinator import UpdateFailed
+from homeassistant.helpers.update_coordinator import UpdateFailed, UpdateFailedUnreachable
 
 
 @pytest.fixture
@@ -25,9 +25,7 @@ def coordinator(
 ) -> VaultDataUpdateCoordinator:
     """Create a coordinator with a mock client."""
     mock_config_entry.add_to_hass(hass)
-    coord = VaultDataUpdateCoordinator(hass, mock_api_client)
-    coord.config_entry = mock_config_entry
-    return coord
+    return VaultDataUpdateCoordinator(hass, mock_api_client, config_entry=mock_config_entry)
 
 
 async def test_first_refresh(
@@ -79,9 +77,9 @@ async def test_connection_error_raises_update_failed(
     coordinator: VaultDataUpdateCoordinator,
     mock_api_client: MagicMock,
 ) -> None:
-    """Test that VaultConnectionError raises UpdateFailed."""
+    """Test that VaultConnectionError raises UpdateFailedUnreachable."""
     mock_api_client.async_get_health = AsyncMock(side_effect=VaultConnectionError("timeout"))
-    with pytest.raises(UpdateFailed, match="Error communicating"):
+    with pytest.raises(UpdateFailedUnreachable, match="Error communicating"):
         await coordinator._async_update_data()  # noqa: SLF001
 
 

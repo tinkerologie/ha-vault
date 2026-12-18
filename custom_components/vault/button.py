@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from homeassistant.components.button import ButtonEntity, ButtonEntityDescription
+from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -37,7 +38,7 @@ async def async_setup_entry(
     # name-based unique IDs. Runs before adding entities so freed entity_ids
     # can be reclaimed.
     valid_uids = {f"{entry.entry_id}_job_{job.id}_run_now" for job in coordinator.data.jobs}
-    async_prune_orphan_entities(hass, entry.entry_id, "button", valid_uids)
+    async_prune_orphan_entities(hass, entry.entry_id, Platform.BUTTON, valid_uids)
 
     @callback
     def _check_jobs() -> None:
@@ -48,7 +49,7 @@ async def async_setup_entry(
         if removed:
             known_jobs.difference_update(removed)
             stale_uids = {f"{entry.entry_id}_job_{job_id}_run_now" for job_id in removed}
-            async_remove_stale_entities(hass, "button", stale_uids)
+            async_remove_stale_entities(hass, Platform.BUTTON, stale_uids)
 
         new_jobs = current - known_jobs
         if new_jobs:
