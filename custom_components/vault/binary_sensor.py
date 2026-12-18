@@ -10,7 +10,7 @@ from homeassistant.components.binary_sensor import (
     BinarySensorEntity,
     BinarySensorEntityDescription,
 )
-from homeassistant.const import EntityCategory
+from homeassistant.const import EntityCategory, Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
@@ -166,7 +166,7 @@ async def async_setup_entry(
         for job in coordinator.data.jobs
         for tmpl in PER_JOB_BINARY_SENSOR_TEMPLATES
     )
-    async_prune_orphan_entities(hass, entry.entry_id, "binary_sensor", valid_uids)
+    async_prune_orphan_entities(hass, entry.entry_id, Platform.BINARY_SENSOR, valid_uids)
 
     # Add global binary sensors once
     async_add_entities([VaultBinarySensor(coordinator, desc) for desc in GLOBAL_BINARY_SENSOR_DESCRIPTIONS])
@@ -185,7 +185,7 @@ async def async_setup_entry(
                 for job_id in removed
                 for tmpl in PER_JOB_BINARY_SENSOR_TEMPLATES
             }
-            async_remove_stale_entities(hass, "binary_sensor", stale_uids)
+            async_remove_stale_entities(hass, Platform.BINARY_SENSOR, stale_uids)
 
         new_jobs = current - known_jobs
         if new_jobs:

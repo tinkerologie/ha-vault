@@ -374,19 +374,7 @@ export const cardStyles = css`
     .row {
       flex-wrap: wrap;
     }
-    .reason {
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
-    text-align: start;
-    overflow-wrap: anywhere;
-  }
-
-  .reason svg {
-    margin-top: 1px;
-  }
-
-  .row-actions {
+    .row-actions {
       width: 100%;
     }
     .grid-3 {

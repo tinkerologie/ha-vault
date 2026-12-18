@@ -19,7 +19,7 @@ from homeassistant.data_entry_flow import FlowResultType
 @pytest.fixture(autouse=True)
 def mock_setup() -> Generator[AsyncMock]:
     """Prevent the real entry setup from running after a flow creates an entry."""
-    with patch("custom_components.vault.async_setup_entry", return_value=True) as setup_mock:
+    with patch("custom_components.vault.async_setup_entry", return_value=None) as setup_mock:
         yield setup_mock
 
 
@@ -454,3 +454,168 @@ async def test_user_step_auth_status_check_fails(hass: HomeAssistant) -> None:
         )
         # Should still create entry since auth check failure is non-fatal
         assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+async def test_user_step_invalid_host(hass: HomeAssistant) -> None:
+    """Test user step rejects malformed hosts."""
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        user_input={"host": "192.168.1.100/evil", "port": 24085, "tls": False},
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"host": "invalid_host"}
+
+
+async def test_reconfigure_preserves_existing_api_key_without_leaking_default(
+    hass: HomeAssistant,
+) -> None:
+    """Reconfigure does not expose stored API key in form defaults and preserves it if left blank."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Vault (1.0.0)",
+        data={"host": "192.168.1.100", "port": 24085, "tls": False, "api_key": "existing-secret"},
+        unique_id="192.168.1.100:24085",
+    )
+    entry.add_to_hass(hass)
+
+    with patch("custom_components.vault.config_flow.VaultApiClient") as mock_client_class:
+        mock_client_class.return_value = _make_mock_client()
+
+        result = await entry.start_reconfigure_flow(hass)
+        assert result["type"] is FlowResultType.FORM
+        assert result["step_id"] == "reconfigure"
+        # Ensure stored API key is never placed into schema defaults
+        schema_keys = {key.schema: key.default for key in result["data_schema"].schema}
+        assert schema_keys["api_key"] != "existing-secret"
+        assert "existing-secret" not in str(schema_keys["api_key"])
+
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            user_input={"host": "10.0.0.1", "port": 24085, "tls": True},
+        )
+        assert result["type"] is FlowResultType.ABORT
+        assert result["reason"] == "reconfigure_successful"
+        assert mock_client_class.call_args.kwargs["api_key"] == "existing-secret"
+        assert entry.data["api_key"] == "existing-secret"
+        assert entry.data["host"] == "10.0.0.1"
+        assert entry.data["tls"] is True
+
+
+async def test_reconfigure_invalid_host(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+) -> None:
+    """Test reconfigure rejects malformed host values."""
+    mock_config_entry.add_to_hass(hass)
+
+    result = await mock_config_entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        user_input={"host": "bad host name", "port": 24085, "tls": False},
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"host": "invalid_host"}
+
+
+async def test_zeroconf_requires_user_confirmation(hass: HomeAssistant) -> None:
+    """Zeroconf discovery always shows zeroconf_confirm instead of auto-creating an entry."""
+    from homeassistant.config_entries import SOURCE_ZEROCONF  # noqa: PLC0415
+    from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo  # noqa: PLC0415
+
+    discovery_info = ZeroconfServiceInfo(
+        ip_address="192.168.1.50",  # type: ignore[arg-type]
+        ip_addresses=["192.168.1.50"],  # type: ignore[list-item]
+        port=24085,
+        hostname="unraid.local.",
+        type="_vault._tcp.local.",
+        name="Vault._vault._tcp.local.",
+        properties={"tls": "false"},
+    )
+
+    with patch("custom_components.vault.config_flow.VaultApiClient") as mock_client_class:
+        mock_client_class.return_value = _make_mock_client()
+
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN,
+            context={"source": SOURCE_ZEROCONF},
+            data=discovery_info,
+        )
+        assert result["type"] is FlowResultType.FORM
+        assert result["step_id"] == "zeroconf_confirm"
+        assert result["description_placeholders"] == {"host": "192.168.1.50", "port": "24085"}
+
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], user_input={})
+        assert result["type"] is FlowResultType.CREATE_ENTRY
+        assert result["data"] == {"host": "192.168.1.50", "port": 24085, "tls": False}
+
+
+async def test_zeroconf_with_auth_required(hass: HomeAssistant) -> None:
+    """Zeroconf discovery with auth required asks for API key on confirmation."""
+    from homeassistant.config_entries import SOURCE_ZEROCONF  # noqa: PLC0415
+    from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo  # noqa: PLC0415
+
+    discovery_info = ZeroconfServiceInfo(
+        ip_address="192.168.1.51",  # type: ignore[arg-type]
+        ip_addresses=["192.168.1.51"],  # type: ignore[list-item]
+        port=24085,
+        hostname="unraid.local.",
+        type="_vault._tcp.local.",
+        name="Vault._vault._tcp.local.",
+        properties={"tls": "true"},
+    )
+
+    with patch("custom_components.vault.config_flow.VaultApiClient") as mock_client_class:
+        mock_client_class.return_value = _make_mock_client(
+            health_side_effect=VaultAuthenticationError("auth required"),
+        )
+
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN,
+            context={"source": SOURCE_ZEROCONF},
+            data=discovery_info,
+        )
+        assert result["type"] is FlowResultType.FORM
+        assert result["step_id"] == "zeroconf_confirm"
+
+        mock_client_class.return_value = _make_mock_client()
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            user_input={"api_key": "discovered-key"},
+        )
+        assert result["type"] is FlowResultType.CREATE_ENTRY
+        assert result["data"] == {
+            "host": "192.168.1.51",
+            "port": 24085,
+            "tls": True,
+            "api_key": "discovered-key",
+        }
+
+
+async def test_zeroconf_aborts_on_connection_error(hass: HomeAssistant) -> None:
+    """Zeroconf discovery aborts cleanly when the discovered host is unreachable."""
+    from homeassistant.config_entries import SOURCE_ZEROCONF  # noqa: PLC0415
+    from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo  # noqa: PLC0415
+
+    discovery_info = ZeroconfServiceInfo(
+        ip_address="192.168.1.52",  # type: ignore[arg-type]
+        ip_addresses=["192.168.1.52"],  # type: ignore[list-item]
+        port=24085,
+        hostname="unraid.local.",
+        type="_vault._tcp.local.",
+        name="Vault._vault._tcp.local.",
+        properties={},
+    )
+
+    with patch("custom_components.vault.config_flow.VaultApiClient") as mock_client_class:
+        mock_client_class.return_value = _make_mock_client(
+            health_side_effect=VaultConnectionError("unreachable"),
+        )
+
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN,
+            context={"source": SOURCE_ZEROCONF},
+            data=discovery_info,
+        )
+        assert result["type"] is FlowResultType.ABORT
+        assert result["reason"] == "cannot_connect"
