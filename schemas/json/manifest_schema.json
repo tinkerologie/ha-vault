@@ -352,6 +352,39 @@
         },
         "uniqueItems": true
       },
+      "connectivity": {
+        "description": "How Home Assistant reaches the devices or service of the integration. Optional for custom integrations.\nhttps://contributors.home-assistant.io/core/integrations/connectivity/",
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "string",
+          "enum": [
+            "bluetooth",
+            "cloud",
+            "dali",
+            "dect",
+            "enocean",
+            "esphome",
+            "homekit",
+            "host",
+            "infrared",
+            "insteon",
+            "knx",
+            "lorawan",
+            "matter",
+            "modbus",
+            "mqtt",
+            "network",
+            "onewire",
+            "rf",
+            "serial",
+            "x10",
+            "zigbee",
+            "zwave"
+          ]
+        },
+        "uniqueItems": true
+      },
       "codeowners": {
         "description": "A list of GitHub usernames or GitHub team names of the integration owners.\nhttps://developers.home-assistant.io/docs/creating_integration_manifest/#code-owners",
         "type": "array",

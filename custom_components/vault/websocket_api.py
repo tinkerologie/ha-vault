@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any
 
-import voluptuous as vol
+import probatio
 
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
@@ -89,7 +89,7 @@ def _entry_entity_map(hass: HomeAssistant, entry: VaultConfigEntry) -> dict[str,
     }
 
 
-@websocket_api.websocket_command({vol.Required("type"): WS_TYPE_ENTITY_MAP})
+@websocket_api.websocket_command({probatio.Required("type"): WS_TYPE_ENTITY_MAP})
 @callback
 def websocket_entity_map(
     hass: HomeAssistant,

@@ -10,16 +10,28 @@ from homeassistant.core import HomeAssistant
 from .coordinator import VaultConfigEntry
 
 TO_REDACT = {
-    "host",
+    "access_key",
     "api_key",
-    "passphrase",
+    "auth_token",
+    "authorization",
+    "bearer",
+    "discord_webhook_url",
     "encryption_passphrase",
+    "gotify_token",
+    "host",
+    "ntfy_token",
+    "passphrase",
     "password",
-    "token",
+    "private_key",
+    "pushover_token",
     "secret",
+    "secret_key",
+    "smtp_password",
+    "ssh_key",
+    "telegram_token",
+    "token",
     "webhook",
     "webhook_url",
-    "discord_webhook_url",
 }
 
 

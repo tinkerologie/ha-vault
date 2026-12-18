@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-import voluptuous as vol
+import probatio
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import Platform
@@ -59,30 +59,30 @@ SERVICE_RUN_BACKUP = "run_backup"
 SERVICE_RESTORE = "restore"
 SERVICE_TEST_STORAGE = "test_storage"
 
-SCHEMA_RUN_BACKUP = vol.Schema(
+SCHEMA_RUN_BACKUP = probatio.Schema(
     {
-        vol.Optional("job_id"): cv.positive_int,
-        vol.Optional("job_name"): cv.string,
-        vol.Optional("config_entry_id"): cv.string,
+        probatio.Optional("job_id"): cv.positive_int,
+        probatio.Optional("job_name"): cv.string,
+        probatio.Optional("config_entry_id"): cv.string,
     }
 )
 
-SCHEMA_RESTORE = vol.Schema(
+SCHEMA_RESTORE = probatio.Schema(
     {
-        vol.Required("job_id"): cv.positive_int,
-        vol.Required("restore_point_id"): cv.positive_int,
-        vol.Required("item_name"): cv.string,
-        vol.Required("item_type"): vol.In(["container", "vm", "folder"]),
-        vol.Optional("passphrase"): cv.string,
-        vol.Optional("destination"): cv.string,
-        vol.Optional("config_entry_id"): cv.string,
+        probatio.Required("job_id"): cv.positive_int,
+        probatio.Required("restore_point_id"): cv.positive_int,
+        probatio.Required("item_name"): cv.string,
+        probatio.Required("item_type"): probatio.In(["container", "vm", "folder"]),
+        probatio.Optional(probatio.Secret("passphrase")): cv.string,
+        probatio.Optional("destination"): cv.string,
+        probatio.Optional("config_entry_id"): cv.string,
     }
 )
 
-SCHEMA_TEST_STORAGE = vol.Schema(
+SCHEMA_TEST_STORAGE = probatio.Schema(
     {
-        vol.Required("storage_id"): cv.positive_int,
-        vol.Optional("config_entry_id"): cv.string,
+        probatio.Required("storage_id"): cv.positive_int,
+        probatio.Optional("config_entry_id"): cv.string,
     }
 )
 
@@ -166,14 +166,11 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
             job_id = matched[0].id
 
         # Validate job_id exists in loaded jobs
-        if not any(job.id == job_id for job in jobs):
+        if job_id is None or not any(job.id == job_id for job in jobs):
             raise ServiceValidationError(
                 translation_domain=DOMAIN,
                 translation_key="invalid_job_id",
             )
-
-        # At this point job_id is guaranteed to be set
-        assert job_id is not None
 
         try:
             await client.async_run_job(job_id)
@@ -241,7 +238,7 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     return True
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: VaultConfigEntry) -> bool:
+async def async_setup_entry(hass: HomeAssistant, entry: VaultConfigEntry) -> None:
     """Set up Vault from a config entry."""
     host: str = entry.data[CONF_HOST]
     port: int = entry.data.get(CONF_PORT, DEFAULT_PORT)
@@ -251,7 +248,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: VaultConfigEntry) -> boo
 
     client = VaultApiClient(host=host, port=port, session=session, api_key=api_key, tls=tls)
     websocket = VaultWebSocketClient(host=host, port=port, session=session, logger=LOGGER, api_key=api_key, tls=tls)
-    coordinator = VaultDataUpdateCoordinator(hass, client)
+    coordinator = VaultDataUpdateCoordinator(hass, client, config_entry=entry)
 
     await coordinator.async_config_entry_first_refresh()
 
@@ -297,15 +294,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: VaultConfigEntry) -> boo
     websocket.register_listener(_on_ws_event)
     await websocket.async_connect()
 
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    return True
+    try:
+        await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    except BaseException:
+        await websocket.async_disconnect()
+        raise
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: VaultConfigEntry) -> bool:
+async def async_unload_entry(hass: HomeAssistant, entry: VaultConfigEntry) -> None:
     """Unload a Vault config entry."""
-    if unload_ok := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
-        await entry.runtime_data.websocket.async_disconnect()
-    return unload_ok
+    await hass.config_entries.async_unload_platforms_or_raise(entry, PLATFORMS)
+    await entry.runtime_data.websocket.async_disconnect()
 
 
 async def async_remove_config_entry_device(

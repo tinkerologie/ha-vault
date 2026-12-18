@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 from typing import Any
 from urllib.parse import urlencode
 
@@ -27,6 +28,49 @@ from .models import (
 )
 
 API_BASE = "/api/v1"
+_MAX_ERROR_BODY_LENGTH = 500
+_INVALID_HOST_CHARS = frozenset("/\\?#@")
+
+
+def validate_host(host: str) -> str:
+    """Normalize and validate a Vault hostname or IP address.
+
+    Rejects empty strings, whitespace, control characters, and URL authority or
+    path delimiters so host values cannot alter the request target URL.
+    """
+    cleaned = host.strip()
+    if not cleaned:
+        raise ValueError("Host must not be empty")
+    if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 or ch in _INVALID_HOST_CHARS for ch in cleaned):
+        raise ValueError(f"Invalid host: {host!r}")
+    if cleaned.startswith("[") and cleaned.endswith("]"):
+        inner = cleaned[1:-1]
+        try:
+            ipaddress.IPv6Address(inner)
+        except ValueError as err:
+            raise ValueError(f"Invalid IPv6 host: {host!r}") from err
+        return inner
+    if ":" in cleaned:
+        try:
+            ipaddress.IPv6Address(cleaned)
+        except ValueError as err:
+            raise ValueError(f"Invalid host: {host!r}") from err
+        return cleaned
+    if "[" in cleaned or "]" in cleaned:
+        raise ValueError(f"Invalid host: {host!r}")
+    return cleaned
+
+
+def validate_port(port: int) -> int:
+    """Validate that a TCP port number is in the range 1..65535."""
+    if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+        raise ValueError(f"Port must be an integer between 1 and 65535, got {port!r}")
+    return port
+
+
+def format_host_for_url(host: str) -> str:
+    """Format a validated host for URL authority sections (bracketing IPv6)."""
+    return f"[{host}]" if ":" in host else host
 
 
 class VaultApiClient:
@@ -54,8 +98,10 @@ class VaultApiClient:
             api_key: Optional API key for authentication.
             tls: Whether to use HTTPS instead of HTTP.
         """
+        validated_host = validate_host(host)
+        validated_port = validate_port(port)
         scheme = "https" if tls else "http"
-        self._base_url = f"{scheme}://{host}:{port}"
+        self._base_url = f"{scheme}://{format_host_for_url(validated_host)}:{validated_port}"
         self._session = session
         self._api_key = api_key
 
@@ -664,20 +710,22 @@ class VaultApiClient:
         try:
             # The timeout must cover the body read too — a stalled response
             # body would otherwise hang the coordinator indefinitely.
-            async with asyncio.timeout(30):
-                response = await self._session.request(
+            async with (
+                asyncio.timeout(30),
+                self._session.request(
                     method,
                     url,
                     json=json_data,
                     headers=headers or None,
-                )
-
+                ) as response,
+            ):
                 if response.status in (401, 403):
                     msg = f"Authentication failed ({response.status})"
                     raise VaultAuthenticationError(msg)
 
                 if response.status >= 400:
-                    msg = f"Vault API error ({response.status}): {await response.text()}"
+                    body = (await response.text())[:_MAX_ERROR_BODY_LENGTH]
+                    msg = f"Vault API error ({response.status}): {body}"
                     raise VaultApiError(msg)
 
                 if not expect_json and expect_bytes:

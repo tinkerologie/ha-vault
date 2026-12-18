@@ -253,6 +253,19 @@ export abstract class BaseVaultCard extends LitElement {
     if (entityId) fireEvent(this, "hass-more-info", { entityId });
   }
 
+  /** Validate an external URL allows only http: or https: schemes. */
+  protected safeHttpUrl(url: string | null | undefined): string | undefined {
+    const trimmed = url?.trim();
+    if (!trimmed) return undefined;
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === "http:" || parsed.protocol === "https:") return trimmed;
+    } catch {
+      // Ignore malformed URLs
+    }
+    return undefined;
+  }
+
   /**
    * Content that opens an entity's more-info dialog: a real button for
    * keyboard and screen reader users, styled like plain text.
