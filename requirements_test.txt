@@ -15,9 +15,8 @@
 # Install with: uv pip install -r requirements_test.txt
 #
 # The test plugin, Home Assistant's own pytest-homeassistant, is not listed here:
-# it must match the installed Home Assistant exactly, and the release the tests
-# run on (2026.11.0) is not on PyPI. script/setup/bootstrap and script/test
-# install it together with Home Assistant, using the version pinned in
-# script/.lib/ha-test-harness.sh. It replaces pytest-homeassistant-custom-component,
-# which has no release for Home Assistant 2026.11. It also pins syrupy, so don't
-# pin syrupy here.
+# it must match the installed Home Assistant exactly. script/setup/bootstrap
+# and script/test install it together with Home Assistant, using the version
+# pinned in script/.lib/ha-test-harness.sh (2026.12.2). It replaces
+# pytest-homeassistant-custom-component, which was retired before 2026.11.
+# It also pins syrupy, so don't pin syrupy here.

@@ -10,7 +10,10 @@ from typing import Any
 
 import aiohttp
 
+from .client import format_host_for_url, validate_host, validate_port
 from .models import WebSocketEvent
+
+_MAX_LOGGED_WS_MESSAGE_LENGTH = 200
 
 # Map Vault WS message types → HA event types
 _WS_TO_HA_EVENT: dict[str, str] = {
@@ -71,8 +74,10 @@ class VaultWebSocketClient:
             api_key: Optional API key for authentication.
             tls: Whether to use WSS instead of WS.
         """
+        validated_host = validate_host(host)
+        validated_port = validate_port(port)
         scheme = "wss" if tls else "ws"
-        url = f"{scheme}://{host}:{port}/api/v1/ws"
+        url = f"{scheme}://{format_host_for_url(validated_host)}:{validated_port}/api/v1/ws"
         self._url = url
         self._log_url = url
         self._headers: dict[str, str] | None = None
@@ -100,7 +105,8 @@ class VaultWebSocketClient:
         self._listeners.append(callback)
 
         def remove() -> None:
-            self._listeners.remove(callback)
+            with contextlib.suppress(ValueError):
+                self._listeners.remove(callback)
 
         return remove
 
@@ -109,7 +115,7 @@ class VaultWebSocketClient:
         if self._running:
             return
         self._running = True
-        self._task = asyncio.create_task(self._listen_loop())
+        self._task = asyncio.create_task(self._listen_loop(), name="vault_websocket")
 
     async def async_disconnect(self) -> None:
         """Close the WebSocket connection and stop listening."""
@@ -135,22 +141,25 @@ class VaultWebSocketClient:
         while self._running:
             try:
                 self._logger.debug("Connecting to Vault WebSocket at %s", self._log_url)
-                self._ws = await self._session.ws_connect(self._url, heartbeat=30, headers=self._headers)
-                retry_delay = 5  # Reset on successful connect
+                async with self._session.ws_connect(self._url, heartbeat=30, headers=self._headers) as ws:
+                    self._ws = ws
+                    retry_delay = 5  # Reset on successful connect
 
-                async for msg in self._ws:
-                    if not self._running:
-                        break
-                    if msg.type == aiohttp.WSMsgType.TEXT:
-                        self._handle_message(msg.data)
-                    elif msg.type == aiohttp.WSMsgType.ERROR:
-                        self._logger.warning("WebSocket error: %s", self._ws.exception())
-                        break
-                    elif msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSING, aiohttp.WSMsgType.CLOSED):
-                        break
+                    async for msg in ws:
+                        if not self._running:
+                            break
+                        if msg.type == aiohttp.WSMsgType.TEXT:
+                            self._handle_message(msg.data)
+                        elif msg.type == aiohttp.WSMsgType.ERROR:
+                            self._logger.warning("WebSocket error: %s", ws.exception())
+                            break
+                        elif msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSING, aiohttp.WSMsgType.CLOSED):
+                            break
 
             except (aiohttp.ClientError, TimeoutError) as err:
                 self._logger.debug("WebSocket connection failed: %s", err)
+            finally:
+                self._ws = None
 
             if self._running:
                 self._logger.debug("Reconnecting in %s seconds", retry_delay)
@@ -161,14 +170,14 @@ class VaultWebSocketClient:
         """Parse a raw WebSocket text message and dispatch to listeners."""
         try:
             event = WebSocketEvent.model_validate_json(raw)
-        except (ValueError, TypeError):
-            self._logger.debug("Ignoring unparsable WebSocket message: %s", raw)
+        except ValueError, TypeError:
+            self._logger.debug("Ignoring unparsable WebSocket message: %s", str(raw)[:_MAX_LOGGED_WS_MESSAGE_LENGTH])
             return
 
-        for listener in self._listeners:
+        for listener in list(self._listeners):
             try:
                 listener(event)
-            except (ValueError, TypeError, AttributeError):
+            except ValueError, TypeError, AttributeError:
                 self._logger.exception("Error in WebSocket event listener")
 
     @staticmethod

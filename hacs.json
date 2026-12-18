@@ -1,6 +1,6 @@
 {
   "name": "Vault",
-  "homeassistant": "2026.6.0",
+  "homeassistant": "2026.12.0",
   "hacs": "2.0.5",
   "zip_release": true,
   "filename": "vault.zip"

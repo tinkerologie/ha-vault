@@ -8,7 +8,7 @@
 [project]
 name = "vault"
 version = "0.0.0"   # Version is managed in manifest.json only
-requires-python = ">=3.13.2"
+requires-python = ">=3.14.2"
 
 [tool.setuptools]
 packages = ["custom_components.vault"]
@@ -74,7 +74,7 @@ exclude_lines = [
 [tool.ruff]
 # Based on https://github.com/home-assistant/core/blob/dev/pyproject.toml
 required-version = ">=0.13.0"
-target-version = "py313"
+target-version = "py314"
 line-length = 120
 
 [tool.ruff.lint]
@@ -247,7 +247,6 @@ ignore = [
 
 [tool.ruff.lint.flake8-import-conventions.extend-aliases]
 # Commonly used Home Assistant imports
-voluptuous = "vol"
 "homeassistant.helpers.config_validation" = "cv"
 "homeassistant.helpers.device_registry" = "dr"
 "homeassistant.helpers.entity_registry" = "er"
@@ -261,6 +260,7 @@ mark-parentheses = false
 "async_timeout".msg = "use asyncio.timeout instead"
 "pytz".msg = "use zoneinfo instead"
 "tests".msg = "You should not import tests"
+"voluptuous".msg = "use probatio instead"
 
 [tool.ruff.lint.isort]
 force-sort-within-sections = true

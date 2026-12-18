@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, MagicMock
 import aiohttp
 import pytest
 
-from custom_components.vault.api.client import VaultApiClient
+from custom_components.vault.api.client import VaultApiClient, format_host_for_url, validate_host, validate_port
 from custom_components.vault.api.exceptions import VaultApiError, VaultAuthenticationError, VaultConnectionError
 from custom_components.vault.api.models import (
     ActivityEntry,
@@ -43,13 +43,25 @@ def client(mock_session: MagicMock) -> VaultApiClient:
 
 
 def _mock_response(*, status: int = 200, json_data: dict | list | None = None, text: str = "") -> AsyncMock:
-    """Create a mock response object."""
+    """Create a mock response object that also acts as an async context manager."""
     response = AsyncMock()
     response.status = status
     response.json = AsyncMock(return_value=json_data)
     response.text = AsyncMock(return_value=text)
     response.read = AsyncMock(return_value=b"")
+    response.__aenter__ = AsyncMock(return_value=response)
+    response.__aexit__ = AsyncMock(return_value=None)
     return response
+
+
+def _mock_request(response: AsyncMock | None = None, *, error: Exception | None = None) -> MagicMock:
+    """Create a mock session.request returning an async context manager."""
+    if error is not None:
+        cm = MagicMock()
+        cm.__aenter__ = AsyncMock(side_effect=error)
+        cm.__aexit__ = AsyncMock(return_value=None)
+        return MagicMock(return_value=cm)
+    return MagicMock(return_value=response)
 
 
 class TestClientInit:
@@ -59,13 +71,45 @@ class TestClientInit:
         """Test base_url property."""
         assert client.base_url == BASE_URL
 
+    def test_ipv6_base_url(self, mock_session: MagicMock) -> None:
+        """Test IPv6 addresses are bracketed in base_url."""
+        ipv6_client = VaultApiClient(host="::1", port=MOCK_PORT, session=mock_session)
+        assert ipv6_client.base_url == f"http://[::1]:{MOCK_PORT}"
+        bracketed_client = VaultApiClient(host="[2001:db8::1]", port=MOCK_PORT, session=mock_session, tls=True)
+        assert bracketed_client.base_url == f"https://[2001:db8::1]:{MOCK_PORT}"
+
+    @pytest.mark.parametrize(
+        "bad_host",
+        ["", "   ", "host/path", "user@host", "host?x=1", "host#frag", "bad host", "a\nb", "host:8080", "[bad"],
+    )
+    def test_invalid_host_rejected(self, mock_session: MagicMock, bad_host: str) -> None:
+        """Test malformed hosts raise ValueError."""
+        with pytest.raises(ValueError):
+            validate_host(bad_host)
+        with pytest.raises(ValueError):
+            VaultApiClient(host=bad_host, port=MOCK_PORT, session=mock_session)
+
+    @pytest.mark.parametrize("bad_port", [0, -1, 65536, True])
+    def test_invalid_port_rejected(self, mock_session: MagicMock, bad_port: int) -> None:
+        """Test out-of-range or boolean ports raise ValueError."""
+        with pytest.raises(ValueError):
+            validate_port(bad_port)
+        with pytest.raises(ValueError):
+            VaultApiClient(host=MOCK_HOST, port=bad_port, session=mock_session)
+
+    def test_format_host_for_url(self) -> None:
+        """Test URL formatting for IPv4, hostnames, and IPv6."""
+        assert format_host_for_url("192.168.1.100") == "192.168.1.100"
+        assert format_host_for_url("unraid.local") == "unraid.local"
+        assert format_host_for_url("::1") == "[::1]"
+
 
 class TestHealthEndpoints:
     """Test health-related endpoints."""
 
     async def test_get_health(self, client: VaultApiClient, mock_session: MagicMock) -> None:
         """Test GET /health."""
-        mock_session.request = AsyncMock(return_value=_mock_response(json_data={"status": "ok", "version": "1.0.0"}))
+        mock_session.request = _mock_request(_mock_response(json_data={"status": "ok", "version": "1.0.0"}))
         result = await client.async_get_health()
         assert isinstance(result, HealthStatus)
         assert result.status == "ok"
@@ -73,13 +117,13 @@ class TestHealthEndpoints:
 
     async def test_ping_success(self, client: VaultApiClient, mock_session: MagicMock) -> None:
         """Test GET /ping success."""
-        mock_session.request = AsyncMock(return_value=_mock_response(status=200, json_data=None, text="pong"))
+        mock_session.request = _mock_request(_mock_response(status=200, json_data=None, text="pong"))
         result = await client.async_ping()
         assert result is True
 
     async def test_ping_failure(self, client: VaultApiClient, mock_session: MagicMock) -> None:
         """Test GET /ping failure returns False."""
-        mock_session.request = AsyncMock(return_value=_mock_response(status=500, text="error"))
+        mock_session.request = _mock_request(_mock_response(status=500, text="error"))
         result = await client.async_ping()
         assert result is False
 
@@ -89,19 +133,19 @@ class TestSettingsEndpoints:
 
     async def test_get_settings(self, client: VaultApiClient, mock_session: MagicMock) -> None:
         """Test GET /settings."""
-        mock_session.request = AsyncMock(return_value=_mock_response(json_data={}))
+        mock_session.request = _mock_request(_mock_response(json_data={}))
         result = await client.async_get_settings()
         assert isinstance(result, Settings)
 
     async def test_update_settings(self, client: VaultApiClient, mock_session: MagicMock) -> None:
         """Test PUT /settings."""
-        mock_session.request = AsyncMock(return_value=_mock_response(json_data={"theme": "dark"}))
+        mock_session.request = _mock_request(_mock_response(json_data={"theme": "dark"}))
         result = await client.async_update_settings({"theme": "dark"})
         assert isinstance(result, Settings)
 
     async def test_get_encryption_status(self, client: VaultApiClient, mock_session: MagicMock) -> None:
         """Test GET /settings/encryption."""
-        mock_session.request = AsyncMock(return_value=_mock_response(json_data={"encryption_enabled": True}))
+        mock_session.request = _mock_request(_mock_response(json_data={"encryption_enabled": True}))
         result = await client.async_get_encryption_status()
         assert isinstance(result, EncryptionStatus)
         assert result.encryption_enabled is True
@@ -112,8 +156,8 @@ class TestStorageEndpoints:
 
     async def test_get_storage(self, client: VaultApiClient, mock_session: MagicMock) -> None:
         """Test GET /storage."""
-        mock_session.request = AsyncMock(
-            return_value=_mock_response(
+        mock_session.request = _mock_request(
+            _mock_response(
                 json_data=[
                     {"id": 1, "name": "Local", "type": "local"},
                 ]
@@ -125,13 +169,13 @@ class TestStorageEndpoints:
 
     async def test_get_storage_non_list_raises(self, client: VaultApiClient, mock_session: MagicMock) -> None:
         """Test GET /storage raises on a non-list response (protects entity pruning)."""
-        mock_session.request = AsyncMock(return_value=_mock_response(json_data={}))
+        mock_session.request = _mock_request(_mock_response(json_data={}))
         with pytest.raises(VaultApiError, match="Unexpected response for storage list"):
             await client.async_get_storage()
 
     async def test_test_storage(self, client: VaultApiClient, mock_session: MagicMock) -> None:
         """Test POST /storage/{id}/test."""
-        mock_session.request = AsyncMock(return_value=_mock_response(json_data={"success": True, "error": ""}))
+        mock_session.request = _mock_request(_mock_response(json_data={"success": True, "error": ""}))
         result = await client.async_test_storage(1)
         assert isinstance(result, StorageTestResult)
         assert result.success is True
@@ -142,8 +186,8 @@ class TestJobEndpoints:
 
     async def test_get_jobs(self, client: VaultApiClient, mock_session: MagicMock) -> None:
         """Test GET /jobs."""
-        mock_session.request = AsyncMock(
-            return_value=_mock_response(
+        mock_session.request = _mock_request(
+            _mock_response(
                 json_data=[
                     {"id": 1, "name": "Daily Backup"},
                 ]
@@ -155,14 +199,14 @@ class TestJobEndpoints:
 
     async def test_get_jobs_non_list_raises(self, client: VaultApiClient, mock_session: MagicMock) -> None:
         """Test GET /jobs raises on a non-list response (protects entity pruning)."""
-        mock_session.request = AsyncMock(return_value=_mock_response(json_data={}))
+        mock_session.request = _mock_request(_mock_response(json_data={}))
         with pytest.raises(VaultApiError, match="Unexpected response for jobs list"):
             await client.async_get_jobs()
 
     async def test_get_job(self, client: VaultApiClient, mock_session: MagicMock) -> None:
         """Test GET /jobs/{id}."""
-        mock_session.request = AsyncMock(
-            return_value=_mock_response(
+        mock_session.request = _mock_request(
+            _mock_response(
                 json_data={
                     "job": {"id": 1, "name": "Test"},
                     "items": [{"id": 1, "job_id": 1, "item_type": "container", "item_name": "app"}],
@@ -175,14 +219,14 @@ class TestJobEndpoints:
 
     async def test_run_job(self, client: VaultApiClient, mock_session: MagicMock) -> None:
         """Test POST /jobs/{id}/run."""
-        mock_session.request = AsyncMock(return_value=_mock_response(json_data={"status": "started"}))
+        mock_session.request = _mock_request(_mock_response(json_data={"status": "started"}))
         result = await client.async_run_job(1)
         assert result["status"] == "started"
 
     async def test_get_job_history(self, client: VaultApiClient, mock_session: MagicMock) -> None:
         """Test GET /jobs/{id}/history."""
-        mock_session.request = AsyncMock(
-            return_value=_mock_response(
+        mock_session.request = _mock_request(
+            _mock_response(
                 json_data=[
                     {"id": 1, "job_id": 1, "status": "completed"},
                 ]
@@ -194,8 +238,8 @@ class TestJobEndpoints:
 
     async def test_get_restore_points(self, client: VaultApiClient, mock_session: MagicMock) -> None:
         """Test GET /jobs/{id}/restore-points."""
-        mock_session.request = AsyncMock(
-            return_value=_mock_response(
+        mock_session.request = _mock_request(
+            _mock_response(
                 json_data=[
                     {"id": 1, "job_id": 1},
                 ]
@@ -208,7 +252,7 @@ class TestJobEndpoints:
     async def test_restore(self, client: VaultApiClient, mock_session: MagicMock) -> None:
         """Test POST /jobs/{id}/restore."""
         payload = {"restore_point_id": 1, "item_name": "app", "item_type": "container"}
-        mock_session.request = AsyncMock(return_value=_mock_response(json_data={"status": "started"}))
+        mock_session.request = _mock_request(_mock_response(json_data={"status": "started"}))
         result = await client.async_restore(1, payload)
         assert result["status"] == "started"
 
@@ -218,8 +262,8 @@ class TestActivityEndpoints:
 
     async def test_get_activity(self, client: VaultApiClient, mock_session: MagicMock) -> None:
         """Test GET /activity."""
-        mock_session.request = AsyncMock(
-            return_value=_mock_response(
+        mock_session.request = _mock_request(
+            _mock_response(
                 json_data=[
                     {"id": 1, "message": "Backup done"},
                 ]
@@ -231,7 +275,7 @@ class TestActivityEndpoints:
 
     async def test_get_activity_empty(self, client: VaultApiClient, mock_session: MagicMock) -> None:
         """Test GET /activity with non-list response."""
-        mock_session.request = AsyncMock(return_value=_mock_response(json_data={}))
+        mock_session.request = _mock_request(_mock_response(json_data={}))
         result = await client.async_get_activity()
         assert result == []
 
@@ -241,39 +285,45 @@ class TestErrorHandling:
 
     async def test_timeout_raises_connection_error(self, client: VaultApiClient, mock_session: MagicMock) -> None:
         """Test timeout raises VaultConnectionError."""
-        mock_session.request = AsyncMock(side_effect=TimeoutError())
+        mock_session.request = _mock_request(error=TimeoutError())
         with pytest.raises(VaultConnectionError, match="Timeout"):
             await client.async_get_health()
 
     async def test_client_error_raises_connection_error(self, client: VaultApiClient, mock_session: MagicMock) -> None:
         """Test aiohttp ClientError raises VaultConnectionError."""
-        mock_session.request = AsyncMock(side_effect=aiohttp.ClientError("connection refused"))
+        mock_session.request = _mock_request(error=aiohttp.ClientError("connection refused"))
         with pytest.raises(VaultConnectionError, match="Error connecting"):
             await client.async_get_health()
 
     async def test_401_raises_auth_error(self, client: VaultApiClient, mock_session: MagicMock) -> None:
-        """Test 401 response raises VaultAuthenticationError."""
-        mock_session.request = AsyncMock(return_value=_mock_response(status=401))
+        """Test 401 response raises VaultAuthenticationError and releases response."""
+        resp = _mock_response(status=401)
+        mock_session.request = _mock_request(resp)
         with pytest.raises(VaultAuthenticationError, match="Authentication failed"):
             await client.async_get_health()
+        resp.__aexit__.assert_awaited_once()
 
     async def test_403_raises_auth_error(self, client: VaultApiClient, mock_session: MagicMock) -> None:
         """Test 403 response raises VaultAuthenticationError."""
-        mock_session.request = AsyncMock(return_value=_mock_response(status=403))
+        mock_session.request = _mock_request(_mock_response(status=403))
         with pytest.raises(VaultAuthenticationError, match="Authentication failed"):
             await client.async_get_health()
 
-    async def test_500_raises_api_error(self, client: VaultApiClient, mock_session: MagicMock) -> None:
-        """Test 500 response raises VaultApiError."""
-        mock_session.request = AsyncMock(return_value=_mock_response(status=500, text="Internal Server Error"))
-        with pytest.raises(VaultApiError, match="Vault API error"):
+    async def test_500_raises_api_error_and_truncates_body(
+        self, client: VaultApiClient, mock_session: MagicMock
+    ) -> None:
+        """Test 500 response raises VaultApiError with bounded error body."""
+        huge_body = "x" * 2000
+        mock_session.request = _mock_request(_mock_response(status=500, text=huge_body))
+        with pytest.raises(VaultApiError, match="Vault API error") as exc_info:
             await client.async_get_health()
+        assert len(str(exc_info.value)) < 600
 
     async def test_invalid_json_raises_api_error(self, client: VaultApiClient, mock_session: MagicMock) -> None:
         """Test invalid JSON response raises VaultApiError."""
         resp = _mock_response(status=200)
         resp.json = AsyncMock(side_effect=aiohttp.ContentTypeError(MagicMock(), MagicMock()))
-        mock_session.request = AsyncMock(return_value=resp)
+        mock_session.request = _mock_request(resp)
         with pytest.raises(VaultApiError, match="Invalid JSON"):
             await client.async_get_health()
 
@@ -283,7 +333,7 @@ class TestAuthEndpoints:
 
     async def test_get_auth_status(self, client: VaultApiClient, mock_session: MagicMock) -> None:
         """Test GET /auth/status."""
-        mock_session.request = AsyncMock(return_value=_mock_response(json_data={"auth_required": True}))
+        mock_session.request = _mock_request(_mock_response(json_data={"auth_required": True}))
         result = await client.async_get_auth_status()
         assert isinstance(result, AuthStatus)
         assert result.auth_required is True
@@ -294,13 +344,13 @@ class TestNonListFallbacks:
 
     async def test_get_job_history_non_list(self, client: VaultApiClient, mock_session: MagicMock) -> None:
         """Test GET /jobs/{id}/history with non-list response."""
-        mock_session.request = AsyncMock(return_value=_mock_response(json_data={}))
+        mock_session.request = _mock_request(_mock_response(json_data={}))
         result = await client.async_get_job_history(1)
         assert result == []
 
     async def test_get_restore_points_non_list(self, client: VaultApiClient, mock_session: MagicMock) -> None:
         """Test GET /jobs/{id}/restore-points with non-list response."""
-        mock_session.request = AsyncMock(return_value=_mock_response(json_data={}))
+        mock_session.request = _mock_request(_mock_response(json_data={}))
         result = await client.async_get_restore_points(1)
         assert result == []
 
@@ -317,7 +367,7 @@ class TestAuthHeaders:
         self, auth_client: VaultApiClient, mock_session: MagicMock
     ) -> None:
         """Test that API key headers are sent when an API key is configured."""
-        mock_session.request = AsyncMock(return_value=_mock_response(json_data={}))
+        mock_session.request = _mock_request(_mock_response(json_data={}))
         await auth_client.async_get_settings()
         call_kwargs = mock_session.request.call_args
         headers = call_kwargs.kwargs.get("headers") or call_kwargs[1].get("headers")
@@ -329,7 +379,7 @@ class TestAuthHeaders:
         self, auth_client: VaultApiClient, mock_session: MagicMock
     ) -> None:
         """Test that API key headers are also sent to health endpoint."""
-        mock_session.request = AsyncMock(return_value=_mock_response(json_data={"status": "ok"}))
+        mock_session.request = _mock_request(_mock_response(json_data={"status": "ok"}))
         await auth_client.async_get_health()
         call_kwargs = mock_session.request.call_args
         headers = call_kwargs.kwargs.get("headers") or call_kwargs[1].get("headers")
@@ -541,7 +591,7 @@ class TestExpandedEndpointCoverage:
         """Test internal _request helper returns raw bytes when expected."""
         resp = _mock_response(json_data=None)
         resp.read = AsyncMock(return_value=b"raw")
-        mock_session.request = AsyncMock(return_value=resp)
+        mock_session.request = _mock_request(resp)
 
         result = await client._request("GET", "/api/v1/file", expect_json=False, expect_bytes=True)
         assert result == b"raw"

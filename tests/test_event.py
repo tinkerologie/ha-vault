@@ -140,3 +140,30 @@ async def test_event_ignores_other_jobs(
     state = hass.states.get(entity_id_job2)
     assert state is not None
     assert state.state == "unknown"
+
+
+async def test_event_entity_id_changed_in_place(
+    hass: HomeAssistant,
+    mock_setup_entry: MockConfigEntry,
+    mock_websocket: MagicMock,
+) -> None:
+    """Renaming the event entity_id updates in place and keeps receiving WS events."""
+    registry = er.async_get(hass)
+    old_entity_id = _event_entity_id(hass, mock_setup_entry, 1)
+    initial_registrations = mock_websocket.register_listener.call_count
+
+    registry.async_update_entity(old_entity_id, new_entity_id="event.vault_custom_renamed")
+    await hass.async_block_till_done()
+
+    # In-place rename should not tear down and re-register the WebSocket listener.
+    assert mock_websocket.register_listener.call_count == initial_registrations
+
+    _dispatch(
+        mock_websocket,
+        WebSocketEvent(type="job_run_completed", job_id=1, run_id=12, status="completed"),
+    )
+    await hass.async_block_till_done()
+
+    state = hass.states.get("event.vault_custom_renamed")
+    assert state is not None
+    assert state.attributes["event_type"] == "backup_completed"

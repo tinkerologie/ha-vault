@@ -11,7 +11,7 @@ from pydantic import ValidationError
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.exceptions import ConfigEntryAuthFailed
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed, UpdateFailedUnreachable
 from homeassistant.util import dt as dt_util
 
 from .api import VaultApiClient, VaultApiError, VaultAuthenticationError, VaultConnectionError, VaultWebSocketClient
@@ -20,9 +20,10 @@ from .const import (
     ACTIVE_UPDATE_INTERVAL_SECONDS,
     COVERAGE_UPDATE_INTERVAL_SECONDS,
     DEFAULT_UPDATE_INTERVAL_SECONDS,
+    DOMAIN,
     LOGGER,
 )
-from .runs import HISTORY_LIMIT
+from .runs import HISTORY_LIMIT, status_text
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -119,16 +120,23 @@ class VaultDataUpdateCoordinator(DataUpdateCoordinator[VaultApiData]):
 
     config_entry: VaultConfigEntry
 
-    def __init__(self, hass: HomeAssistant, client: VaultApiClient) -> None:
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        client: VaultApiClient,
+        config_entry: VaultConfigEntry | None = None,
+    ) -> None:
         """Initialize the coordinator.
 
         Args:
             hass: Home Assistant instance.
             client: Vault API client.
+            config_entry: Optional config entry owning this coordinator.
         """
         super().__init__(
             hass,
             LOGGER,
+            config_entry=config_entry,
             name="vault",
             update_interval=timedelta(seconds=DEFAULT_UPDATE_INTERVAL_SECONDS),
         )
@@ -136,17 +144,14 @@ class VaultDataUpdateCoordinator(DataUpdateCoordinator[VaultApiData]):
         self._coverage: Coverage | None = None
         self._coverage_fetched_at: datetime | None = None
 
-    @staticmethod
-    def _job_run_status_text(status: object) -> str:
-        """Return normalized lowercase status text for enum/string values."""
-        return str(getattr(status, "value", status)).lower()
-
     async def _fetch_job_data(self, job_id: int, semaphore: asyncio.Semaphore) -> tuple[int, list, int]:
-        """Fetch latest runs and restore point count for one job."""
+        """Fetch latest runs and restore point count for one job concurrently."""
         async with semaphore:
             try:
-                runs = await self.client.async_get_job_history(job_id, limit=HISTORY_LIMIT)
-                restore_points = await self.client.async_get_restore_points(job_id)
+                runs, restore_points = await asyncio.gather(
+                    self.client.async_get_job_history(job_id, limit=HISTORY_LIMIT),
+                    self.client.async_get_restore_points(job_id),
+                )
             except VaultAuthenticationError:
                 # Must propagate so the reauth flow is triggered.
                 raise
@@ -198,12 +203,12 @@ class VaultDataUpdateCoordinator(DataUpdateCoordinator[VaultApiData]):
             if any(str(extra.get(name, "true")).lower() != "false" for name in setting_names)
         ]
         try:
-            for kind in enabled_kinds:
-                result = await self.client.async_discover(kind)
+            discovered = await asyncio.gather(*(self.client.async_discover(kind) for kind in enabled_kinds))
+            for kind, result in zip(enabled_kinds, discovered, strict=True):
                 if not result.available:
                     discovery = None
                     break
-                discovery[kind] = result  # type: ignore[index]
+                discovery[kind] = result
         except VaultAuthenticationError:
             raise
         except (VaultApiError, ValidationError) as err:
@@ -216,34 +221,52 @@ class VaultDataUpdateCoordinator(DataUpdateCoordinator[VaultApiData]):
         return self._coverage
 
     async def _async_update_data(self) -> VaultApiData:
-        """Fetch data from all Vault API endpoints.
+        """Fetch data from all Vault API endpoints concurrently.
 
         Returns:
             Aggregated VaultApiData.
 
         Raises:
-            UpdateFailed: On communication errors.
+            UpdateFailedUnreachable: When Vault cannot be reached.
+            UpdateFailed: On API or payload errors.
+            ConfigEntryAuthFailed: On authentication errors.
         """
         try:
-            health = await self.client.async_get_health()
-            runner_status = await self.client.async_get_runner_status()
-            settings = await self.client.async_get_settings()
-            encryption = await self.client.async_get_encryption_status()
-            storage = await self.client.async_get_storage()
-            jobs = await self.client.async_get_jobs()
-            activity = await self.client.async_get_activity()
-            anomalies = await self.client.async_get_anomalies(state="open")
+            (
+                (health, runner_status, settings, encryption),
+                (storage, jobs, activity, anomalies),
+            ) = await asyncio.gather(
+                asyncio.gather(
+                    self.client.async_get_health(),
+                    self.client.async_get_runner_status(),
+                    self.client.async_get_settings(),
+                    self.client.async_get_encryption_status(),
+                ),
+                asyncio.gather(
+                    self.client.async_get_storage(),
+                    self.client.async_get_jobs(),
+                    self.client.async_get_activity(),
+                    self.client.async_get_anomalies(state="open"),
+                ),
+            )
 
-            # Fetch most recent run + restore points per job (bounded parallelism)
+            # Fetch per-job history + restore points (bounded parallelism) alongside
+            # next scheduled runs and cached item coverage.
             semaphore = asyncio.Semaphore(5)
-            results = await asyncio.gather(*(self._fetch_job_data(job.id, semaphore) for job in jobs))
+            results, next_runs, coverage = await asyncio.gather(
+                asyncio.gather(*(self._fetch_job_data(job.id, semaphore) for job in jobs)),
+                self._fetch_next_runs(),
+                self._fetch_coverage(settings),
+            )
             job_runs: dict[int, list] = {job_id: runs for job_id, runs, _ in results}
             restore_point_counts: dict[int, int] = {job_id: rp_count for job_id, _, rp_count in results}
-            next_runs = await self._fetch_next_runs()
-            coverage = await self._fetch_coverage(settings)
 
         except VaultConnectionError as err:
-            raise UpdateFailed(f"Error communicating with Vault: {err}") from err
+            raise UpdateFailedUnreachable(
+                f"Error communicating with Vault: {err}",
+                translation_domain=DOMAIN,
+                translation_key="cannot_connect",
+            ) from err
         except VaultAuthenticationError as err:
             raise ConfigEntryAuthFailed(f"Authentication failed: {err}") from err
         except VaultApiError as err:
@@ -269,7 +292,7 @@ class VaultDataUpdateCoordinator(DataUpdateCoordinator[VaultApiData]):
         )
 
         # Adjust polling rate: faster when a job is running
-        has_running = any(runs and self._job_run_status_text(runs[0].status) == "running" for runs in job_runs.values())
+        has_running = any(runs and status_text(runs[0].status) == "running" for runs in job_runs.values())
         new_interval = ACTIVE_UPDATE_INTERVAL_SECONDS if has_running else DEFAULT_UPDATE_INTERVAL_SECONDS
         self.update_interval = timedelta(seconds=new_interval)
 

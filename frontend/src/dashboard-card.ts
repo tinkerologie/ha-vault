@@ -54,7 +54,7 @@ export class VaultDashboardCard extends BaseVaultCard {
     const attention = model.attention.slice(0, MAX_ATTENTION);
     const hiddenAttention = model.attention.length - attention.length;
     const last = lastBackup(model);
-    const url = model.entry.configuration_url;
+    const url = this.safeHttpUrl(model.entry.configuration_url);
     const { protected: covered, unprotected } = model.coverage;
 
     return html`<ha-card>

@@ -13,6 +13,9 @@
     "@ruaan-deysel"
   ],
   "config_flow": true,
+  "connectivity": [
+    "network"
+  ],
   "documentation": "https://github.com/tinkerologie/ha-vault",
   "integration_type": "service",
   "iot_class": "local_polling",
@@ -21,7 +24,7 @@
   "requirements": [
     "pydantic>=2.0"
   ],
-  "version": "2026.11.0",
+  "version": "2026.12.0",
   "zeroconf": [
     "_vault._tcp.local."
   ]

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from homeassistant.components.event import EventEntity, EventEntityDescription
+from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
@@ -49,7 +50,7 @@ async def async_setup_entry(
     # name-based unique IDs. Runs before adding entities so freed entity_ids
     # can be reclaimed.
     valid_uids = {f"{entry.entry_id}_job_{job.id}_last_event" for job in coordinator.data.jobs}
-    async_prune_orphan_entities(hass, entry.entry_id, "event", valid_uids)
+    async_prune_orphan_entities(hass, entry.entry_id, Platform.EVENT, valid_uids)
 
     @callback
     def _check_jobs() -> None:
@@ -60,7 +61,7 @@ async def async_setup_entry(
         if removed:
             known_jobs.difference_update(removed)
             stale_uids = {f"{entry.entry_id}_job_{job_id}_last_event" for job_id in removed}
-            async_remove_stale_entities(hass, "event", stale_uids)
+            async_remove_stale_entities(hass, Platform.EVENT, stale_uids)
 
         new_jobs = current - known_jobs
         if new_jobs:
@@ -102,6 +103,11 @@ class VaultJobEventEntity(EventEntity, VaultJobEntity):
         await super().async_added_to_hass()
         websocket = self.coordinator.config_entry.runtime_data.websocket
         self.async_on_remove(websocket.register_listener(self._handle_ws_event))
+
+    @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Opt in to in-place entity_id changes (subscription is keyed by job_id)."""
+        super().async_entity_id_changed(old_entity_id)
 
     @callback
     def _handle_ws_event(self, event: WebSocketEvent) -> None:

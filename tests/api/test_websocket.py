@@ -26,12 +26,46 @@ def ws_client() -> VaultWebSocketClient:
     )
 
 
+def _ws_context(ws: MagicMock | None = None, *, error: Exception | None = None) -> MagicMock:
+    """Create an async context manager mock matching aiohttp session.ws_connect."""
+    cm = MagicMock()
+    if error is not None:
+        cm.__aenter__ = AsyncMock(side_effect=error)
+    else:
+        cm.__aenter__ = AsyncMock(return_value=ws)
+    cm.__aexit__ = AsyncMock(return_value=None)
+    return cm
+
+
 class TestWebSocketInit:
     """Test WebSocket client initialization."""
 
     def test_url(self, ws_client: VaultWebSocketClient) -> None:
         """Test URL construction."""
         assert ws_client._url == "ws://192.168.1.100:24085/api/v1/ws"  # noqa: SLF001
+
+    def test_ipv6_tls_url(self) -> None:
+        """Test IPv6 WSS URL bracketing."""
+        session = MagicMock(spec=aiohttp.ClientSession)
+        client = VaultWebSocketClient(
+            host="::1",
+            port=24085,
+            session=session,
+            logger=logging.getLogger("test"),
+            tls=True,
+        )
+        assert client._url == "wss://[::1]:24085/api/v1/ws"  # noqa: SLF001
+
+    def test_invalid_host_raises(self) -> None:
+        """Test invalid host is rejected on initialization."""
+        session = MagicMock(spec=aiohttp.ClientSession)
+        with pytest.raises(ValueError, match="Invalid host"):
+            VaultWebSocketClient(
+                host="192.168.1.100/evil",
+                port=24085,
+                session=session,
+                logger=logging.getLogger("test"),
+            )
 
     def test_not_connected_initially(self, ws_client: VaultWebSocketClient) -> None:
         """Test not connected initially."""
@@ -42,12 +76,27 @@ class TestListenerRegistration:
     """Test listener registration."""
 
     def test_register_listener(self, ws_client: VaultWebSocketClient) -> None:
-        """Test registering a listener returns a removal function."""
+        """Test registering a listener returns an idempotent removal function."""
         callback = MagicMock()
         remove = ws_client.register_listener(callback)
         assert callback in ws_client._listeners  # noqa: SLF001
         remove()
         assert callback not in ws_client._listeners  # noqa: SLF001
+        # Calling remove twice must not raise ValueError
+        remove()
+
+    def test_listener_can_unsubscribe_during_dispatch(self, ws_client: VaultWebSocketClient) -> None:
+        """A listener removing itself during dispatch does not skip subsequent listeners."""
+        second = MagicMock()
+        remove_first: list = []
+
+        def first(_event: WebSocketEvent) -> None:
+            remove_first[0]()
+
+        remove_first.append(ws_client.register_listener(first))
+        ws_client.register_listener(second)
+        ws_client._handle_message('{"type": "job_run_started", "job_id": 1}')  # noqa: SLF001
+        second.assert_called_once()
 
 
 class TestEventMapping:
@@ -101,7 +150,7 @@ class TestConnectDisconnect:
 
     async def test_connect(self, ws_client: VaultWebSocketClient) -> None:
         """Test async_connect starts listening."""
-        ws_client._session.ws_connect = AsyncMock(side_effect=aiohttp.ClientError("test"))  # noqa: SLF001
+        ws_client._session.ws_connect = MagicMock(return_value=_ws_context(error=aiohttp.ClientError("test")))  # noqa: SLF001
         await ws_client.async_connect()
         assert ws_client._running is True  # noqa: SLF001
         # Clean up
@@ -122,7 +171,7 @@ class TestConnectDisconnect:
     async def test_double_connect(self, ws_client: VaultWebSocketClient) -> None:
         """Test double connect is a no-op."""
         ws_client._running = True  # noqa: SLF001
-        ws_client._session.ws_connect = AsyncMock(side_effect=aiohttp.ClientError("test"))  # noqa: SLF001
+        ws_client._session.ws_connect = MagicMock(return_value=_ws_context(error=aiohttp.ClientError("test")))  # noqa: SLF001
         await ws_client.async_connect()
         # Should not create a new task
         assert ws_client._task is None  # noqa: SLF001
@@ -149,15 +198,15 @@ class TestListenLoop:
 
         connect_count = 0
 
-        async def ws_connect(*_args: object, **_kwargs: object) -> MagicMock:
+        def ws_connect(*_args: object, **_kwargs: object) -> MagicMock:
             nonlocal connect_count
             connect_count += 1
             if connect_count > 1:
                 ws_client._running = False  # noqa: SLF001
-                raise aiohttp.ClientError("stop")
-            return mock_ws
+                return _ws_context(error=aiohttp.ClientError("stop"))
+            return _ws_context(mock_ws)
 
-        ws_client._session.ws_connect = AsyncMock(side_effect=ws_connect)  # noqa: SLF001
+        ws_client._session.ws_connect = MagicMock(side_effect=ws_connect)  # noqa: SLF001
         ws_client._running = True  # noqa: SLF001
 
         with patch("asyncio.sleep", new_callable=AsyncMock):
@@ -182,15 +231,15 @@ class TestListenLoop:
 
         connect_count = 0
 
-        async def ws_connect(*_args: object, **_kwargs: object) -> MagicMock:
+        def ws_connect(*_args: object, **_kwargs: object) -> MagicMock:
             nonlocal connect_count
             connect_count += 1
             if connect_count > 1:
                 ws_client._running = False  # noqa: SLF001
-                raise aiohttp.ClientError("stop")
-            return mock_ws
+                return _ws_context(error=aiohttp.ClientError("stop"))
+            return _ws_context(mock_ws)
 
-        ws_client._session.ws_connect = AsyncMock(side_effect=ws_connect)  # noqa: SLF001
+        ws_client._session.ws_connect = MagicMock(side_effect=ws_connect)  # noqa: SLF001
         ws_client._running = True  # noqa: SLF001
 
         with patch("asyncio.sleep", new_callable=AsyncMock):
@@ -211,15 +260,15 @@ class TestListenLoop:
 
         connect_count = 0
 
-        async def ws_connect(*_args: object, **_kwargs: object) -> MagicMock:
+        def ws_connect(*_args: object, **_kwargs: object) -> MagicMock:
             nonlocal connect_count
             connect_count += 1
             if connect_count > 1:
                 ws_client._running = False  # noqa: SLF001
-                raise aiohttp.ClientError("stop")
-            return mock_ws
+                return _ws_context(error=aiohttp.ClientError("stop"))
+            return _ws_context(mock_ws)
 
-        ws_client._session.ws_connect = AsyncMock(side_effect=ws_connect)  # noqa: SLF001
+        ws_client._session.ws_connect = MagicMock(side_effect=ws_connect)  # noqa: SLF001
         ws_client._running = True  # noqa: SLF001
 
         with patch("asyncio.sleep", new_callable=AsyncMock):
@@ -232,14 +281,14 @@ class TestListenLoop:
         """Test that connection errors trigger reconnect with backoff."""
         connect_count = 0
 
-        async def ws_connect(*_args: object, **_kwargs: object) -> None:
+        def ws_connect(*_args: object, **_kwargs: object) -> MagicMock:
             nonlocal connect_count
             connect_count += 1
             if connect_count >= 3:
                 ws_client._running = False  # noqa: SLF001
-            raise aiohttp.ClientError("connection refused")
+            return _ws_context(error=aiohttp.ClientError("connection refused"))
 
-        ws_client._session.ws_connect = AsyncMock(side_effect=ws_connect)  # noqa: SLF001
+        ws_client._session.ws_connect = MagicMock(side_effect=ws_connect)  # noqa: SLF001
         ws_client._running = True  # noqa: SLF001
 
         with patch("asyncio.sleep", new_callable=AsyncMock) as mock_sleep:
@@ -260,7 +309,7 @@ class TestListenLoop:
         mock_ws = MagicMock()
         mock_ws.__aiter__ = lambda self: fake_ws_messages()
 
-        ws_client._session.ws_connect = AsyncMock(return_value=mock_ws)  # noqa: SLF001
+        ws_client._session.ws_connect = MagicMock(return_value=_ws_context(mock_ws))  # noqa: SLF001
         ws_client._running = True  # noqa: SLF001
 
         task = asyncio.create_task(ws_client._listen_loop())  # noqa: SLF001
