@@ -124,14 +124,14 @@ class VaultDataUpdateCoordinator(DataUpdateCoordinator[VaultApiData]):
         self,
         hass: HomeAssistant,
         client: VaultApiClient,
-        config_entry: VaultConfigEntry | None = None,
+        config_entry: VaultConfigEntry,
     ) -> None:
         """Initialize the coordinator.
 
         Args:
             hass: Home Assistant instance.
             client: Vault API client.
-            config_entry: Optional config entry owning this coordinator.
+            config_entry: Config entry owning this coordinator.
         """
         super().__init__(
             hass,

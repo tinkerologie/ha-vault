@@ -6,6 +6,16 @@ The changelog uses date sections in `YYYY.MM.DD` format.
 
 ## [Unreleased]
 
+### Added
+
+- Home Assistant Quality Scale definition (`quality_scale.yaml`) aligned with the declared Gold tier and `strings.json` synced with `translations/en.json` using key references for shared flow labels. [#144](https://github.com/tinkerologie/ha-vault/issues/144)
+- Frontend lifecycle cleanup (`async_unregister_frontend` / `remove_extra_js_url`) when the last Vault config entry unloads, with automatic re-registration on setup/reload and full unit and integration test coverage. [#144](https://github.com/tinkerologie/ha-vault/issues/144)
+
+### Changed
+
+- Required explicit `config_entry` in `VaultDataUpdateCoordinator.__init__` to match Home Assistant 2027.1+ coordinator typing. [#144](https://github.com/tinkerologie/ha-vault/issues/144)
+- Pinned `pytest-homeassistant[bluetooth]` (and Core package constraints in `script/setup/bootstrap`) in the test harness so Home Assistant `2026.12.x` CI environments do not pull incompatible `habluetooth>=10.0`. [#144](https://github.com/tinkerologie/ha-vault/issues/144)
+
 ## [2026.12.0] - 2026-12-18
 
 ### Added

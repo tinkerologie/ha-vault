@@ -1,0 +1,371 @@
+{
+  "config": {
+    "flow_title": "Vault ({host}:{port})",
+    "step": {
+      "user": {
+        "title": "Connect to Vault",
+        "description": "Enter the host and port of your Vault backup manager instance.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "tls": "Use TLS (HTTPS)"
+        },
+        "data_description": {
+          "host": "IP address or hostname of the Unraid server running Vault (e.g. 192.168.20.21)",
+          "port": "Port number for the Vault API (default: 24085)",
+          "tls": "Enable to use HTTPS/WSS for encrypted connections"
+        }
+      },
+      "auth": {
+        "title": "Authentication Required",
+        "description": "This Vault instance requires an API key. Enter your API key below.",
+        "data": {
+          "api_key": "API Key"
+        },
+        "data_description": {
+          "api_key": "The API key configured in your Vault instance"
+        }
+      },
+      "zeroconf_confirm": {
+        "title": "Confirm Vault Discovery",
+        "description": "Vault instance discovered at {host}:{port}. Enter an API key if required, otherwise leave blank.",
+        "data": {
+          "api_key": "[%key:component::vault::config::step::auth::data::api_key%]"
+        },
+        "data_description": {
+          "api_key": "API key (optional, only if your Vault instance requires authentication)"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Re-authenticate Vault",
+        "description": "The API key for this Vault instance is no longer valid. Please enter a new API key.",
+        "data": {
+          "api_key": "[%key:component::vault::config::step::auth::data::api_key%]"
+        },
+        "data_description": {
+          "api_key": "The new API key for your Vault instance"
+        }
+      },
+      "reconfigure": {
+        "title": "Reconfigure Vault",
+        "description": "Update the connection details of your Vault instance.",
+        "data": {
+          "host": "[%key:component::vault::config::step::user::data::host%]",
+          "port": "[%key:component::vault::config::step::user::data::port%]",
+          "tls": "[%key:component::vault::config::step::user::data::tls%]",
+          "api_key": "[%key:component::vault::config::step::auth::data::api_key%]"
+        },
+        "data_description": {
+          "host": "IP address or hostname of the Unraid server running Vault",
+          "port": "Port number for the Vault API",
+          "tls": "[%key:component::vault::config::step::user::data_description::tls%]",
+          "api_key": "New API key (leave empty to keep the current API key)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Unable to connect to Vault. Please check the host and port.",
+      "invalid_auth": "Invalid API key. Please check your credentials.",
+      "invalid_host": "Enter a valid hostname or IP address.",
+      "unknown": "An unexpected error occurred."
+    },
+    "abort": {
+      "already_configured": "This Vault instance is already configured.",
+      "cannot_connect": "Unable to connect to the discovered Vault instance. Please verify it is running and reachable."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "vault_status": {
+        "name": "Status"
+      },
+      "vault_version": {
+        "name": "Version"
+      },
+      "vault_mode": {
+        "name": "Mode"
+      },
+      "jobs_total": {
+        "name": "Total jobs"
+      },
+      "jobs_enabled": {
+        "name": "Enabled jobs"
+      },
+      "encryption_status": {
+        "name": "Encryption status"
+      },
+      "runner_queue_length": {
+        "name": "Runner queue length"
+      },
+      "runner_current_job_id": {
+        "name": "Runner active job",
+        "state_attributes": {
+          "run_type": {
+            "name": "Run type",
+            "state": {
+              "backup": "Backup",
+              "restore": "Restore"
+            }
+          },
+          "items_done": {
+            "name": "Items done"
+          },
+          "items_total": {
+            "name": "Items total"
+          }
+        }
+      },
+      "open_anomalies": {
+        "name": "Open anomalies"
+      },
+      "next_backup": {
+        "name": "Next backup",
+        "state_attributes": {
+          "job_id": {
+            "name": "Job ID"
+          },
+          "job_name": {
+            "name": "Job"
+          }
+        }
+      },
+      "protected_items": {
+        "name": "Protected items"
+      },
+      "unprotected_items": {
+        "name": "Unprotected items",
+        "state_attributes": {
+          "pending_items": {
+            "name": "Waiting for first backup"
+          },
+          "items": {
+            "name": "Items"
+          }
+        }
+      },
+      "destinations_in_use": {
+        "name": "Destinations in use",
+        "state_attributes": {
+          "media_types": {
+            "name": "Media types"
+          },
+          "remote_destinations": {
+            "name": "Remote destinations"
+          },
+          "destinations": {
+            "name": "Destinations"
+          }
+        }
+      },
+      "job_status": {
+        "name": "Status",
+        "state": {
+          "idle": "Never run",
+          "running": "Running",
+          "restoring": "Restoring",
+          "completed": "Completed",
+          "partial": "Partial",
+          "failed": "Failed",
+          "skipped": "Skipped",
+          "cancelled": "Cancelled"
+        },
+        "state_attributes": {
+          "enabled": {
+            "name": "Enabled"
+          },
+          "schedule": {
+            "name": "Schedule"
+          }
+        }
+      },
+      "job_next_run": {
+        "name": "Next run"
+      },
+      "job_last_run": {
+        "name": "Last run"
+      },
+      "job_last_size": {
+        "name": "Last size"
+      },
+      "job_last_duration": {
+        "name": "Last duration"
+      },
+      "job_items_backed_up": {
+        "name": "Items backed up"
+      },
+      "job_items_failed": {
+        "name": "Items failed"
+      },
+      "job_restore_points": {
+        "name": "Restore points"
+      },
+      "job_last_failure_reason": {
+        "name": "Last failure reason"
+      },
+      "job_progress": {
+        "name": "Progress"
+      },
+      "storage_name": {
+        "name": "Storage name"
+      },
+      "storage_type": {
+        "name": "Storage type"
+      },
+      "storage_health": {
+        "name": "Storage health"
+      },
+      "storage_free_space": {
+        "name": "Storage free space"
+      },
+      "storage_used_space": {
+        "name": "Storage used space"
+      },
+      "storage_total_space": {
+        "name": "Storage total space"
+      }
+    },
+    "binary_sensor": {
+      "vault_online": {
+        "name": "Online"
+      },
+      "job_running": {
+        "name": "Running",
+        "state_attributes": {
+          "run_type": {
+            "name": "Run type",
+            "state": {
+              "backup": "Backup",
+              "restore": "Restore"
+            }
+          }
+        }
+      },
+      "job_last_success": {
+        "name": "Last run successful"
+      },
+      "job_problem": {
+        "name": "Problem"
+      }
+    },
+    "button": {
+      "run_backup": {
+        "name": "Run backup"
+      }
+    },
+    "event": {
+      "job_last_event": {
+        "name": "Last event",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "backup_started": "Backup started",
+              "backup_completed": "Backup completed",
+              "backup_failed": "Backup failed",
+              "missing_items_detected": "Missing items detected",
+              "restore_started": "Restore started",
+              "restore_completed": "Restore completed",
+              "restore_failed": "Restore failed"
+            }
+          }
+        }
+      }
+    }
+  },
+  "services": {
+    "run_backup": {
+      "name": "Run backup",
+      "description": "Trigger an immediate backup run for a Vault job.",
+      "fields": {
+        "job_id": {
+          "name": "Job ID",
+          "description": "The Vault backup job ID to run."
+        },
+        "job_name": {
+          "name": "Job Name",
+          "description": "The name of the Vault backup job to run. Provide either Job ID or Job Name."
+        },
+        "config_entry_id": {
+          "name": "Config Entry ID",
+          "description": "Optional target Vault config entry ID. Leave empty when only one Vault instance is configured; required when multiple instances are configured."
+        }
+      }
+    },
+    "restore": {
+      "name": "Restore backup",
+      "description": "Restore an item from a Vault backup restore point.",
+      "fields": {
+        "job_id": {
+          "name": "Job ID",
+          "description": "The Vault backup job ID that created the restore point."
+        },
+        "restore_point_id": {
+          "name": "Restore Point ID",
+          "description": "The ID of the restore point to restore from."
+        },
+        "item_name": {
+          "name": "Item Name",
+          "description": "Name of the item to restore."
+        },
+        "item_type": {
+          "name": "Item Type",
+          "description": "Type of the item to restore."
+        },
+        "passphrase": {
+          "name": "Encryption Passphrase",
+          "description": "Required if the backup was created with age encryption."
+        },
+        "destination": {
+          "name": "Destination Override",
+          "description": "Optional override for restore destination path."
+        },
+        "config_entry_id": {
+          "name": "Config Entry ID",
+          "description": "Optional target Vault config entry ID. Leave empty when only one Vault instance is configured; required when multiple instances are configured."
+        }
+      }
+    },
+    "test_storage": {
+      "name": "Test storage connection",
+      "description": "Test connectivity to a Vault storage destination.",
+      "fields": {
+        "storage_id": {
+          "name": "Storage Destination ID",
+          "description": "The ID of the storage destination to test."
+        },
+        "config_entry_id": {
+          "name": "Config Entry ID",
+          "description": "Optional target Vault config entry ID. Leave empty when only one Vault instance is configured; required when multiple instances are configured."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "cannot_connect": {
+      "message": "Unable to connect to Vault. Please check the host and port."
+    },
+    "api_error": {
+      "message": "An error occurred communicating with the Vault API."
+    },
+    "invalid_job_id": {
+      "message": "No backup job found with the specified ID."
+    },
+    "storage_test_failed": {
+      "message": "Storage connection test failed: {error}"
+    },
+    "restore_failed": {
+      "message": "Failed to initiate restore operation."
+    },
+    "no_config_entries": {
+      "message": "No Vault config entries found."
+    },
+    "entry_not_found": {
+      "message": "No Vault config entry found for config_entry_id {entry_id}."
+    },
+    "multiple_config_entries": {
+      "message": "Multiple Vault config entries found; provide config_entry_id."
+    },
+    "entry_not_loaded": {
+      "message": "Vault config entry {title} is not loaded."
+    }
+  }
+}

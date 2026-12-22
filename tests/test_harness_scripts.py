@@ -23,7 +23,7 @@ PINNED_VERSION = re.search(
     re.MULTILINE,
 )[1]  # type: ignore[index]
 ARCHIVE_REQUIREMENT = (
-    "pytest-homeassistant @ https://github.com/home-assistant/core/archive/refs/tags/"
+    "pytest-homeassistant[bluetooth] @ https://github.com/home-assistant/core/archive/refs/tags/"
     "{version}.tar.gz#subdirectory=packages/pytest-homeassistant"
 )
 
@@ -117,7 +117,7 @@ def test_harness_pins_the_plugin_from_pypi_when_released(project: HarnessProject
     """A version PyPI has is installed from PyPI, pinned exactly."""
     result = requirement_for(project, "2026.11.1")
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "pytest-homeassistant==2026.11.1"
+    assert result.stdout.strip() == "pytest-homeassistant[bluetooth]==2026.11.1"
     (curl,) = project.calls("curl")
     assert "https://pypi.org/pypi/pytest-homeassistant/2026.11.1/json" in curl
 
@@ -143,7 +143,7 @@ def test_script_test_keeps_a_matching_environment(project: HarnessProject) -> No
 @pytest.mark.parametrize(
     ("installed", "plugin_status", "curl_status", "plugin"),
     [
-        ("2026.10.2", "0", "0", f"pytest-homeassistant=={PINNED_VERSION}"),
+        ("2026.10.2", "0", "0", f"pytest-homeassistant[bluetooth]=={PINNED_VERSION}"),
         (PINNED_VERSION, "1", "22", ARCHIVE_REQUIREMENT.format(version=PINNED_VERSION)),
         ("", "1", "22", ARCHIVE_REQUIREMENT.format(version=PINNED_VERSION)),
     ],

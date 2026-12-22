@@ -233,6 +233,7 @@ log_header "Installing Home Assistant ${HA_VERSION} core and pytest-homeassistan
 # pytest-homeassistant, so remove them and reinstall the plugin.
 uv pip uninstall pytest-homeassistant-custom-component pytest-home-assistant 2>/dev/null || true
 uv pip install --upgrade --reinstall-package pytest-homeassistant \
+    --constraint "/tmp/homeassistant/package_constraints.txt" \
     "homeassistant==${HA_VERSION}" \
     "$(pytest_homeassistant_requirement "$HA_VERSION")"
 

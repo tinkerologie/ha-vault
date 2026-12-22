@@ -7,21 +7,19 @@ from __future__ import annotations
 import hashlib
 import logging
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
-from homeassistant.components.frontend import add_extra_js_url
+from homeassistant.components.frontend import add_extra_js_url, remove_extra_js_url
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.components.lovelace.const import LOVELACE_DATA
 from homeassistant.components.lovelace.resources import ResourceStorageCollection
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.start import async_at_started
 from homeassistant.loader import async_get_integration
 from homeassistant.util.hass_dict import HassKey
 
 from .const import DOMAIN
-
-if TYPE_CHECKING:
-    from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -31,6 +29,8 @@ CARD_FILES: Final = ("vault-cards.js",)
 KNOWN_CARD_FILES: Final = ("vault-cards.js", "vault-dashboard-cards.js")
 _REGISTERED: HassKey[bool] = HassKey(f"{DOMAIN}_frontend_registered")
 _STATIC_REGISTERED: HassKey[bool] = HassKey(f"{DOMAIN}_frontend_static_registered")
+_EXTRA_JS_URLS: HassKey[list[str]] = HassKey(f"{DOMAIN}_frontend_extra_js_urls")
+_START_UNSUB: HassKey[CALLBACK_TYPE] = HassKey(f"{DOMAIN}_frontend_start_unsub")
 
 
 def _frontend_digest(path: Path) -> str:
@@ -71,12 +71,15 @@ async def async_register_frontend(hass: HomeAssistant) -> None:
         if hass.is_running:
             _LOGGER.debug("http/frontend not loaded; dashboard bundles not registered")
             return
+        if _START_UNSUB in hass.data:
+            return
         _LOGGER.debug("http/frontend not yet loaded; deferring dashboard bundle registration")
 
         async def _async_register_on_start(_: HomeAssistant) -> None:
+            hass.data.pop(_START_UNSUB, None)
             await async_register_frontend(hass)
 
-        async_at_started(hass, _async_register_on_start)
+        hass.data[_START_UNSUB] = async_at_started(hass, _async_register_on_start)
         return
     try:
         integration = await async_get_integration(hass, DOMAIN)
@@ -99,6 +102,24 @@ async def async_register_frontend(hass: HomeAssistant) -> None:
         hass.data[_REGISTERED] = True
 
 
+@callback
+def async_unregister_frontend(hass: HomeAssistant) -> None:
+    """Remove fallback extra JS URLs and reset registration when the last entry unloads.
+
+    Static HTTP paths stay registered for the lifetime of the Home Assistant process
+    because aiohttp routes cannot be unmounted; clearing ``_REGISTERED`` ensures
+    reloading or re-adding an entry re-registers extra JS URLs cleanly.
+    """
+    if unsub := hass.data.pop(_START_UNSUB, None):
+        unsub()
+    for url in hass.data.pop(_EXTRA_JS_URLS, []):
+        try:
+            remove_extra_js_url(hass, url)
+        except KeyError, ValueError:
+            _LOGGER.debug("Extra JS URL already removed: %s", url)
+    hass.data.pop(_REGISTERED, None)
+
+
 async def _async_register_resources(hass: HomeAssistant, urls: dict[str, str]) -> None:
     """Register URLs in storage collection or fallback to extra js url."""
     lovelace = hass.data.get(LOVELACE_DATA)
@@ -119,5 +140,8 @@ async def _async_register_resources(hass: HomeAssistant, urls: dict[str, str]) -
             elif existing.get("url") != versioned_url or (existing.get("res_type") or existing.get("type")) != "module":
                 await resources.async_update_item(existing["id"], {"url": versioned_url, "res_type": "module"})
     else:
+        registered_urls: list[str] = []
         for url in urls.values():
             add_extra_js_url(hass, url)
+            registered_urls.append(url)
+        hass.data[_EXTRA_JS_URLS] = registered_urls
