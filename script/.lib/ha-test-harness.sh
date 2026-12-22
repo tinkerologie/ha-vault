@@ -18,8 +18,8 @@ pytest_homeassistant_requirement() {
     local version="$1"
     if curl -fsS -o /dev/null --retry 3 --max-time 30 \
         "https://pypi.org/pypi/pytest-homeassistant/${version}/json" 2>/dev/null; then
-        echo "pytest-homeassistant==${version}"
+        echo "pytest-homeassistant[bluetooth]==${version}"
     else
-        echo "pytest-homeassistant @ https://github.com/home-assistant/core/archive/refs/tags/${version}.tar.gz#subdirectory=packages/pytest-homeassistant"
+        echo "pytest-homeassistant[bluetooth] @ https://github.com/home-assistant/core/archive/refs/tags/${version}.tar.gz#subdirectory=packages/pytest-homeassistant"
     fi
 }

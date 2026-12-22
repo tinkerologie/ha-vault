@@ -17,7 +17,7 @@ from .api import VaultApiClient, VaultApiError, VaultConnectionError, VaultWebSo
 from .api.models import WebSocketEvent
 from .const import CONF_API_KEY, CONF_HOST, CONF_PORT, CONF_TLS, DEFAULT_PORT, DOMAIN, LOGGER
 from .coordinator import TrackedRun, VaultData, VaultDataUpdateCoordinator
-from .frontend import async_register_frontend
+from .frontend import async_register_frontend, async_unregister_frontend
 from .websocket_api import async_setup_websocket_api
 
 if TYPE_CHECKING:
@@ -300,11 +300,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: VaultConfigEntry) -> Non
         await websocket.async_disconnect()
         raise
 
+    await async_register_frontend(hass)
+
 
 async def async_unload_entry(hass: HomeAssistant, entry: VaultConfigEntry) -> None:
     """Unload a Vault config entry."""
     await hass.config_entries.async_unload_platforms_or_raise(entry, PLATFORMS)
     await entry.runtime_data.websocket.async_disconnect()
+    remaining_entries = [
+        loaded_entry
+        for loaded_entry in hass.config_entries.async_loaded_entries(DOMAIN)
+        if loaded_entry.entry_id != entry.entry_id
+    ]
+    if not remaining_entries:
+        async_unregister_frontend(hass)
 
 
 async def async_remove_config_entry_device(
